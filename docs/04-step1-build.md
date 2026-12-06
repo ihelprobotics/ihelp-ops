@@ -28,15 +28,14 @@ Fill `.env.local` from `.env.example`. `AUTH_SECRET` is `openssl rand -base64 32
 
 ## Phase 1 — Schema and auth
 
-- Apply `db/schema.sql`, then `schema-people.sql`, then
-  `schema-people-growth.sql`, then `schema-constraints.sql` in the Supabase SQL
-  editor.
+- Apply the [database migrations in README order](../README.md#run-it) in the Supabase SQL editor.
 - `npm install && npm run dev`.
-- Sign in with Google. Confirm a row appears in `app_user`.
+- Pre-approve your Google email in `app_user` before signing in.
 - Link yourself: set `gh_login`, `role='cto'`, `agent_tier='full'` for your row.
 
-**Acceptance:** signing in creates a user; the session carries `login`, `role`
-and `tier`.
+**Acceptance**
+
+Signing in with the pre-approved Google email opens the dashboard. The session carries `login`, `role`, and `tier`.
 
 ---
 

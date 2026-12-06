@@ -50,7 +50,7 @@ server has never seen them. Not a limitation to engineer around.
 need them.
 
 **Payroll, hiring pipelines, expenses, contracts.** Leave is included only
-because the Escalator needs to know who is away.
+because the Escalator needs to know who is away. The assessment workspace starts after a candidate has been selected and invited. It covers the assessment, review, and confirmation of dashboard access.
 
 **Keystroke, screen or prompt capture.** Local session hooks record that a
 session happened, on which branch, for how long. Never what was typed.
