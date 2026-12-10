@@ -39,10 +39,11 @@ export default async function AssessmentPage() {
   const { cards, attempt, history } = await assessmentWorkspace(assessmentCandidateActor(session));
   const current = cards.find((card) => card.id === attempt?.task_id);
   const available = cards.filter((card) => card.id !== current?.id);
-  const events = history.find((entry) => entry.id === attempt?.id)?.events ?? [];
-  const submitted = events.find((event) => event.kind === "submitted");
-  const feedback = events.find((event) => event.kind === "changes_requested");
-  const approval = events.find((event) => event.kind === "approved");
+  const events = history.find((entry) => entry.id === attempt?.id)?.events;
+  const incompleteAssessment = attempt && (!current || !events?.length);
+  const submitted = events?.find((event) => event.kind === "submitted");
+  const feedback = events?.find((event) => event.kind === "changes_requested");
+  const approval = events?.find((event) => event.kind === "approved");
 
   return (
     <main className="wrap assessment">
@@ -53,7 +54,12 @@ export default async function AssessmentPage() {
         </form>
       </header>
 
-      {attempt && current && (
+      {incompleteAssessment && (
+        <p className="notice" role="alert">
+          Your current assessment could not be loaded. Refresh the page and contact your reviewer if the problem continues.
+        </p>
+      )}
+      {attempt && current && !incompleteAssessment && (
         <section aria-label="Your assessment">
           <h2>Your assessment</h2>
           <AssessmentTaskCard card={current}>
@@ -80,7 +86,7 @@ export default async function AssessmentPage() {
           </AssessmentTaskCard>
         </section>
       )}
-      {attempt?.state !== "approved" && (
+      {!incompleteAssessment && attempt?.state !== "approved" && (
         <section aria-label="Available tasks">
           <h2>Available tasks</h2>
           {!available.length && <p className="notice">No tasks are available. Ask your inviter when new tasks will be published.</p>}

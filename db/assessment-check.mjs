@@ -44,10 +44,11 @@ const storage = createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Headers", "content-type, cache-control");
     if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
     const url = new URL(req.url, "http://localhost");
-    const [, operation, key] = url.pathname.match(
+    const match = url.pathname.match(
       /^\/storage\/v1\/object\/(info|upload\/sign|authenticated)\/assessment-materials\/(.+)$/
-    ) ?? [];
-    if (!operation) return json(res, 404, { error: "NoSuchKey" });
+    );
+    if (!match) return json(res, 404, { error: "NoSuchKey" });
+    const [, operation, key] = match;
     const supplied = url.searchParams.get("token");
     if (operation === "upload/sign" && req.method === "PUT") {
       if (signedUploads.get(key) !== supplied || !supplied) return json(res, 403, { error: "Invalid upload" });
@@ -297,6 +298,18 @@ try {
   const winner = contenders[claims.findIndex((res) => res.status === 200)];
   const other = contenders.find((name) => name !== winner);
   const [first] = await sql`select id, candidate_id from assessment_attempt where task_id = ${taskIds[0]} and state <> 'released'`;
+  const [claimEvent] = await sql`
+    delete from assessment_event where attempt_id = ${first.id} and kind = 'claimed' returning created_at`;
+  assert.ok(claimEvent, "Claiming an assessment should record the claim event.");
+  try {
+    const incomplete = await (await request("/assessment", winner)).text();
+    assert.ok(incomplete.includes("Your current assessment could not be loaded"), "A claim with missing history should show an error.");
+    assert.ok(!incomplete.includes('name="workUrl"'), "A claim with missing history should hide the submission form.");
+  } finally {
+    await sql`
+      insert into assessment_event (attempt_id, actor_id, kind, created_at)
+      values (${first.id}, ${first.candidate_id}, 'claimed', ${claimEvent.created_at})`;
+  }
   assert.equal((await request(`/api/assessment/attachments/${file}`, winner)).status, 200);
   assert.equal((await request(`/api/assessment/attachments/${file}`, other)).status, 404);
   await action(winner, { action: "claim", taskId: taskIds[1] }, 409);

@@ -133,10 +133,11 @@ const storage = createServer(async (req, res) => {
     }
     if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
     const url = new URL(req.url, "http://localhost");
-    const [, operation, key] = url.pathname.match(
+    const match = url.pathname.match(
       /^\/storage\/v1\/object\/(info|upload\/sign|authenticated)\/assessment-materials\/(.+)$/
-    ) ?? [];
-    if (!operation) return json(res, 404, { code: "NoSuchKey" });
+    );
+    if (!match) return json(res, 404, { code: "NoSuchKey" });
+    const [, operation, key] = match;
     if (operation === "upload/sign" && req.method === "PUT") {
       const token = url.searchParams.get("token");
       if (!token || signedUploads.get(key) !== token) return json(res, 403, { code: "InvalidToken" });
