@@ -27,8 +27,8 @@ founder. That is the point — everyone is measured the same way, by what exists
 
 ## Getting in
 
-1. Go to the URL above and press **Sign in with Google**. Use your work Gmail.
-2. That's it. Your account is created the first time you sign in.
+1. Ask the CTO or founder to pre-approve your Google email for dashboard access.
+2. Open the sign-in link and use that Google account. If you have an assessment invitation, use the personal Google email staff registered for you.
 
 ### Linking GitHub
 
@@ -57,6 +57,7 @@ one, and dispatching an agent.
 | **Me** | Your goals, your 1:1 notes, feedback about you, what you've shipped |
 | **Analytics** | How work is flowing across the whole team |
 | **Admin** | Accounts, roles and agent tiers. Only the CTO and the founder see this |
+| **Assessments** | Invite candidates, publish task cards, and review assigned assessments. Leads, the CTO, and the founder see this. |
 
 The board covers **every repository the company has**, including ones created
 after you read this — it reads the list from GitHub rather than a setting
@@ -101,9 +102,9 @@ Nobody changes their own row, including them: a role change should be something
 a second person agreed to. The full table of what each role can do lives on that
 screen, and every line names where it is enforced.
 
-Someone new signs in with Google and appears there as a `member` on `week1` with
-no GitHub login. Setting that login is what turns an account into somebody who
-can own work.
+A pre-approved dashboard account starts as a `member` on `week1`. Staff can link
+its GitHub username on the Admin screen. A confirmed intern starts with the
+same role and tier and the personal GitHub username recorded on the invitation.
 
 **Every role change is recorded** — who made it, when, and what it was before.
 You can see the changes to your own account on your own page, and nobody can
@@ -113,6 +114,12 @@ happened to you, so it is a thing you can read.
 ---
 
 ## Getting a task
+
+Invited candidates work from the **Assessment Workspace**. Open the material on
+an available card, claim one task, and enter a submission URL with an optional
+note. Examples include a GitHub pull request, a repository, or a shared document.
+If staff request changes, revise and resubmit on the same task. Staff
+confirm the internship separately after approving the assessment.
 
 Every task has **exactly one owner, or nobody**. Never two. A task with two
 owners has none — "somebody was going to do it" is the outcome this whole system

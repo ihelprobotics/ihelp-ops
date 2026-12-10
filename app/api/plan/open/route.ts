@@ -25,7 +25,7 @@ import { repos } from "@/app/lib/repos";
 import { canPlan } from "@/app/lib/roles";
 import { openTask } from "@/app/lib/github";
 import { noteNewTask, forgetWork } from "@/app/lib/work";
-import { MAX_STEPS, MAX_PROMPT } from "../route";
+import { MAX_STEPS, MAX_PROMPT } from "@/app/lib/plan-limits";
 
 export const maxDuration = 120;
 

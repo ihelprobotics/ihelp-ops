@@ -1,0 +1,69 @@
+// Test-only substitutes for Google sign-in and the standard dashboard's GitHub reads.
+// Auth.js still creates the login cookies and runs its callback in the app.
+import { createSign, generateKeyPairSync } from "node:crypto";
+
+const issuer = "https://accounts.google.com";
+const keyId = "assessment-test";
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const fetchLive = globalThis.fetch;
+const json = (data) => Response.json(data);
+const discovery = {
+  issuer, authorization_endpoint: issuer + "/assessment-test/authorize",
+  token_endpoint: issuer + "/assessment-test/token",
+  jwks_uri: issuer + "/assessment-test/jwks",
+  userinfo_endpoint: issuer + "/assessment-test/userinfo",
+  response_types_supported: ["code"],
+  id_token_signing_alg_values_supported: ["RS256"],
+  subject_types_supported: ["public"],
+  token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
+  code_challenge_methods_supported: ["S256"],
+};
+
+function idToken(profile) {
+  const now = Math.floor(Date.now() / 1000);
+  const encode = (data) => Buffer.from(JSON.stringify(data)).toString("base64url");
+  const unsigned = encode({ alg: "RS256", kid: keyId }) + "." + encode({
+    iss: issuer, aud: process.env.AUTH_GOOGLE_ID, iat: now, exp: now + 300,
+    name: "Assessment fixture", ...profile,
+  });
+  return unsigned + "." + createSign("RSA-SHA256").update(unsigned).sign(privateKey, "base64url");
+}
+
+globalThis.fetch = async (input, options) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (url.origin === "https://api.github.com") {
+    const headers = new Headers(options?.headers ?? (input instanceof Request ? input.headers : undefined));
+    if (headers.get("authorization") !== `Bearer ${process.env.GH_DISPATCH_TOKEN}`) {
+      return Response.json({ message: "Test credential required" }, { status: 401 });
+    }
+    if (url.pathname === "/rate_limit") {
+      return json({ resources: { core: { limit: 5000, remaining: 4999, reset: Math.floor(Date.now() / 1000) + 3600 } } });
+    }
+    if (url.pathname === "/repos/assessment-fixture/board/issues") {
+      return json([{
+        number: 1, title: "Standard dashboard task fixture",
+        html_url: "https://github.com/assessment-fixture/board/issues/1",
+        updated_at: new Date().toISOString(), assignee: null, labels: [],
+      }]);
+    }
+    if (url.pathname === "/repos/assessment-fixture/board/branches") return json([]);
+    throw new Error("Unexpected GitHub fixture request: " + url.pathname);
+  }
+  if (url.origin !== issuer) return fetchLive(input, options);
+  if (url.pathname === "/.well-known/openid-configuration") return json(discovery);
+  if (url.pathname === "/assessment-test/jwks") return json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: keyId, alg: "RS256" }] });
+  if (url.pathname === "/assessment-test/userinfo") {
+    const token = new Headers(options?.headers ?? (input instanceof Request ? input.headers : undefined))
+      .get("authorization")?.replace(/^Bearer /, "");
+    return json({ name: "Assessment fixture", ...JSON.parse(Buffer.from(token ?? "", "base64url").toString()) });
+  }
+  if (url.pathname === "/assessment-test/token") {
+    const body = options?.body ?? (input instanceof Request ? await input.text() : "");
+    const fields = new URLSearchParams(body);
+    if (!fields.get("code_verifier")) return json({ error: "missing_pkce_verifier" });
+    const code = fields.get("code") ?? "";
+    const profile = JSON.parse(Buffer.from(code, "base64url").toString());
+    return json({ access_token: code, token_type: "Bearer", expires_in: 300, id_token: idToken(profile) });
+  }
+  throw new Error("Unexpected Google fixture request: " + url.pathname);
+};

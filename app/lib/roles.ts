@@ -43,6 +43,8 @@ export const isAdmin = (role: string) => ADMIN_ROLES.includes(role);
 export const PLANNING_ROLES: readonly string[] = ["lead", "cto", "founder"];
 export const canPlan = (role: string) => PLANNING_ROLES.includes(role);
 
+export const canManageAssessments = (role: string) => role === "lead" || isAdmin(role);
+
 export type Permission = {
   what: string;
   member: string;
@@ -116,6 +118,18 @@ export const PERMISSIONS: Permission[] = [
   { what: "Change roles, tiers, pods and GitHub logins",
     member: NO, lead: NO, cto: YES, founder: YES,
     where: "isAdmin() — this page" },
+
+  { what: "Invite assessment candidates and publish tasks",
+    member: NO, lead: YES, cto: YES, founder: YES,
+    where: "canManageAssessments() and the assessment policies" },
+
+  { what: "Review assessments and confirm internships",
+    member: NO, lead: "your candidates", cto: "everyone", founder: "everyone",
+    where: "assessment_reviews() and assessment_confirm_internship()" },
+
+  { what: "Pre-approve standard dashboard accounts",
+    member: NO, lead: NO, cto: YES, founder: YES,
+    where: "assessment_preapprove_member()" },
 ];
 
 export type PersonPatch = {
@@ -131,6 +145,9 @@ export type PersonPatch = {
  *  refusal explains itself instead of arriving as a constraint violation. */
 const GH_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export const isValidGitHubLogin = (login: string) => GH_LOGIN.test(login);
+export const isValidEmail = (email: string) => EMAIL.test(email);
 
 /**
  * Is this change coherent, and is this person allowed to make it?
@@ -176,12 +193,12 @@ export function validatePersonPatch(
   }
 
   if (patch.gh_login) {
-    if (!GH_LOGIN.test(patch.gh_login)) {
+    if (!isValidGitHubLogin(patch.gh_login)) {
       return `"${patch.gh_login}" is not a GitHub username. It is the attribution key — commits, reviews and CODEOWNERS all match on this exact string, so a URL or an @handle silently matches nothing.`;
     }
   }
 
-  if (patch.lead_email && !EMAIL.test(patch.lead_email)) {
+  if (patch.lead_email && !isValidEmail(patch.lead_email)) {
     return `"${patch.lead_email}" is not an email address. The lead is matched by email, because a lead may have no GitHub account at all.`;
   }
 

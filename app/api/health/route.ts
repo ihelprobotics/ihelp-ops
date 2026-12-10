@@ -18,6 +18,7 @@
 
 import { NextResponse } from "next/server";
 import { sql, dbErrorMessage } from "@/lib/db";
+import { loadAccessIdentity } from "@/app/lib/access-identity";
 import { repos } from "@/app/lib/repos";
 import { cacheSize } from "@/app/lib/cache";
 import { githubRequestsSent } from "@/app/lib/github";
@@ -45,9 +46,15 @@ export async function GET() {
   try {
     const started = Date.now();
     const [row] = await sql<{ n: number }[]>`select count(*)::int as n from app_user where active`;
+    // Check the shared sign-in query against the deployed schema without looking up a person's account.
+    await loadAccessIdentity("");
     checks.database = { ok: true, detail: `${row.n} active accounts, answered in ${Date.now() - started}ms` };
-  } catch (e: any) {
-    checks.database = { ok: false, detail: dbErrorMessage(e) };
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    const detail = code === "42P01" || code === "42703"
+      ? "A table or column required for sign-in is missing. Apply the README database migrations through db/schema-assessment.sql."
+      : dbErrorMessage(error);
+    checks.database = { ok: false, detail };
   }
 
   // ---- GitHub, and how much of the hour is left --------------------------
