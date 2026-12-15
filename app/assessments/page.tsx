@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { auth } from "@/auth";
 import { assessmentStaffActor } from "@/app/lib/assessment-actors";
 import { assessmentCandidateDirectory, assessmentReviewers, assessmentTaskLibrary } from "@/app/lib/assessment-data";
@@ -71,7 +72,9 @@ export default async function AssessmentManagementPage({ searchParams }: {
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  if (!canManageAssessments(session.user.role ?? "")) redirect("/");
+  if (session.user.accessUnavailable) redirect("/login?error=Configuration");
+  if (session.user.access === "assessment") redirect("/assessment");
+  if (session.user.access !== "dashboard" || !canManageAssessments(session.user.role ?? "")) redirect("/");
   const actor = assessmentStaffActor(session);
   const params = await searchParams;
   const query: AssessmentQuery = {};
@@ -100,7 +103,9 @@ export default async function AssessmentManagementPage({ searchParams }: {
         ))}
       </nav>
 
-      <AssessmentSection actor={actor} section={section} query={query} />
+      <Suspense key={assessmentHref(query)} fallback={<p role="status">Loading assessment section…</p>}>
+        <AssessmentSection actor={actor} section={section} query={query} />
+      </Suspense>
       <style dangerouslySetInnerHTML={{ __html: STAFF_ASSESSMENT_CSS }} />
     </main>
   );

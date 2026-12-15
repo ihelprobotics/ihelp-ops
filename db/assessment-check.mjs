@@ -140,8 +140,8 @@ let base;
 let checkCount = 0;
 const ok = (description) => { checkCount++; console.log("ok - " + description); };
 
-async function request(path, name, data) {
-  const headers = name ? { cookie: await cookie(name) } : {};
+async function request(path, name, data, headers = {}) {
+  if (name) headers.cookie = await cookie(name);
   if (data !== undefined) headers["content-type"] = "application/json";
   return fetch(base + path, {
     redirect: "manual", headers,
@@ -262,6 +262,19 @@ try {
   const staffPage = await staffResponse.text();
   assert.match(staffPage, /Open a candidate to see their work/);
   assert.doesNotMatch(staffPage, /Exclusive briefing|name="githubLogin"/);
+  const tasksPath = "/assessments?section=tasks";
+  const rsc = (name) => request(tasksPath, name, undefined, { rsc: "1" });
+  const staffTab = await rsc("lead");
+  assert.match(staffTab.headers.get("content-type") ?? "", /text\/x-component/);
+  assert.match(await staffTab.text(), /Exclusive briefing/);
+  for (const [name, destination] of [[undefined, "/login"], ["candidate1", "/assessment"], ["member", "/"]]) {
+    const response = await rsc(name);
+    const body = await response.text();
+    const redirectedTo = response.headers.get("location");
+    if (redirectedTo) assert.equal(new URL(redirectedTo, base).pathname, destination);
+    else assert.ok(body.includes(`NEXT_REDIRECT;replace;${destination};`), "Expected the tab to redirect");
+    assert.doesNotMatch(body, /Exclusive briefing/);
+  }
   const taskList = await (await request("/assessments?section=tasks", "lead")).text();
   assert.match(taskList, /Exclusive briefing/);
   assert.doesNotMatch(taskList, new RegExp(file));
