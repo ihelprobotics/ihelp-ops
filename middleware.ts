@@ -1,18 +1,16 @@
 import { NextResponse, type NextMiddleware } from "next/server";
 import { auth } from "@/auth";
-import { contentSecurityPolicy } from "@/lib/content-security-policy.mjs";
+import { contentSecurityPolicy, storageUploadOrigin } from "@/lib/content-security-policy.mjs";
 
 // Auth.js supports a direct middleware export, but omits that overload in its types.
 const protect = auth as unknown as NextMiddleware;
 
 export const middleware: NextMiddleware = (request, event) => {
   const path = request.nextUrl.pathname;
-  if (request.method === "GET" && request.headers.get("rsc") === "1" &&
-      (path === "/assessments" || path === "/assessments/")) {
+  if (request.method === "GET" && (path === "/assessments" || path === "/assessments/")) {
     // The page checks live access before reading or rendering assessment data.
-    // Document requests still use the role-specific policy for direct uploads.
     const response = NextResponse.next();
-    response.headers.set("Content-Security-Policy", contentSecurityPolicy());
+    response.headers.set("Content-Security-Policy", contentSecurityPolicy(storageUploadOrigin(process.env.SUPABASE_URL)));
     return response;
   }
   return protect(request, event);

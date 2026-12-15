@@ -243,7 +243,7 @@ try {
   assert.match(await candidatePage.text(), /Assessment workspace/);
   for (const path of ["/", "/team", "/assessments", "/admin", "/new"]) {
     const res = await request(path, "candidate1");
-    assert.equal(res.status, 303, path);
+    assert.equal(res.status, path === "/assessments" ? 307 : 303, path);
     assert.equal(new URL(res.headers.get("location"), base).pathname, "/assessment");
   }
   assert.equal((await request("/api/tasks", "candidate1")).status, 403);
@@ -271,7 +271,7 @@ try {
     const response = await rsc(name);
     const body = await response.text();
     const redirectedTo = response.headers.get("location");
-    if (redirectedTo) assert.equal(new URL(redirectedTo, base).pathname, destination);
+    if (redirectedTo) assert.equal(redirectedTo, destination);
     else assert.ok(body.includes(`NEXT_REDIRECT;replace;${destination};`), "Expected the tab to redirect");
     assert.doesNotMatch(body, /Exclusive briefing/);
   }
