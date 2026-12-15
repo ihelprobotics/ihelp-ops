@@ -117,9 +117,8 @@ export async function withUser<T>(
   // value — so the cast is narrowing the driver's convenience type, not hiding
   // a mismatch. Without it this file does not compile, and next build typechecks.
   return sql.begin(async (tx) => {
-    await tx`select set_config('app.user_id', ${userId}, true)`;
-    await tx`select set_config('app.user_role', ${role}, true)`;
-    // Last, and inside the same transaction: without it the two lines above are
+    await tx`select set_config('app.user_id', ${userId}, true), set_config('app.user_role', ${role}, true)`;
+    // Last, and inside the same transaction: without it the settings above are
     // set for a role the policies do not apply to, and every read succeeds by
     // bypassing the thing that was supposed to check it.
     await assumeAppRole(tx);

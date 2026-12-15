@@ -312,6 +312,13 @@ try {
   }
   assert.equal((await request(`/api/assessment/attachments/${file}`, winner)).status, 200);
   assert.equal((await request(`/api/assessment/attachments/${file}`, other)).status, 404);
+  const taskDetail = "/assessments?section=tasks&task=" + taskIds[0];
+  const assignedLeadTask = await (await request(taskDetail, "lead")).text();
+  assert.match(assignedLeadTask, /Claimed by/);
+  assert.ok(assignedLeadTask.includes(email(winner)));
+  const otherLeadTask = await (await request(taskDetail, "otherlead")).text();
+  assert.doesNotMatch(otherLeadTask, /Claimed by/);
+  assert.ok(!otherLeadTask.includes(email(winner)));
   await action(winner, { action: "claim", taskId: taskIds[1] }, 409);
   assert.match(await (await request("/assessment", winner)).text(), /Second briefing/);
   await action("otherlead", { action: "release", attemptId: first.id }, 404);

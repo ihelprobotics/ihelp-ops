@@ -4,14 +4,13 @@ import { AssessmentAttachments } from "@/app/assessment/assessment-card";
 import AssessmentPublisher from "@/app/assessment/assessment-publisher";
 import { assessmentHref } from "./directory";
 
-export default function TaskLibrary({ tasks, candidates, selectedId, composing }: {
+export default function TaskLibrary({ tasks, owner, selectedId, composing }: {
   tasks: AssessmentCard[];
-  candidates: AssessmentCandidate[];
+  owner?: Pick<AssessmentCandidate, "id" | "email">;
   selectedId?: string;
   composing: boolean;
 }) {
   const selected = tasks.find((task) => task.id === selectedId);
-  const owner = selected && candidates.find((candidate) => candidate.task_id === selected.id);
   const library = assessmentHref({ section: "tasks" });
   if (composing) {
     return (
