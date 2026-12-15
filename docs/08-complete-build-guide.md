@@ -260,16 +260,8 @@ A secret in git history is a rotation, not a delete.
 
 ## 3.1 Apply the schema
 
-Supabase dashboard → **SQL Editor**. Paste and run each file **in this order**, one
-at a time:
-
-1. `db/schema.sql`
-2. `db/schema-people.sql`
-3. `db/schema-people-growth.sql`
-4. `db/schema-constraints.sql`
-
-Order matters — later files alter tables the earlier ones create, and the last
-one repairs data before it constrains it.
+In the Supabase SQL Editor, run each file in the [migration order listed in the README](../README.md#run-it).
+Later migrations depend on tables and functions created by the earlier ones.
 
 ## 3.2 Verify
 
@@ -318,8 +310,8 @@ It loads `CLAUDE.md` automatically.
 ```
 Read CLAUDE.md and docs/00-brief.md, docs/01-architecture.md, docs/02-data-model.md.
 
-Then verify Phase 1 of docs/04-step1-build.md: Google sign-in creates a row in
-app_user and the session carries login, role and tier.
+Then verify Phase 1 of docs/04-step1-build.md: Google sign-in requires a
+pre-approved email and the session carries login, role and tier.
 
 Do not build any other page. Report what you changed and stop.
 ```
@@ -330,7 +322,14 @@ Do not build any other page. Report what you changed and stop.
 npm run dev
 ```
 
-Open `http://localhost:3000`. You should be redirected to `/login`. Sign in.
+Before signing in on a fresh database, pre-approve your email in the Supabase SQL editor. Apply `schema-assessment.sql` with the other migrations.
+
+```sql
+insert into app_user (email) values ('you@ihelprobotics.com')
+on conflict (email) do nothing;
+```
+
+Open `http://localhost:3000`. You should be redirected to `/login`. Sign in with the approved Google email.
 
 Check the row exists — Supabase SQL editor:
 

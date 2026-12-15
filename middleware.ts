@@ -1,22 +1,24 @@
-// Middleware runs on the edge runtime, so it builds its own NextAuth instance
-// from the edge-safe config alone. It must not import "@/auth" — that module
-// reaches lib/db.ts and postgres.js, and a TCP socket cannot exist here.
+import { NextResponse, type NextMiddleware } from "next/server";
+import { auth } from "@/auth";
+import { contentSecurityPolicy, storageUploadOrigin } from "@/lib/content-security-policy.mjs";
 
-import NextAuth from "next-auth";
-import { authConfig } from "@/auth.config";
+// Auth.js supports a direct middleware export, but omits that overload in its types.
+const protect = auth as unknown as NextMiddleware;
 
-export const { auth: middleware } = NextAuth(authConfig);
+export const middleware: NextMiddleware = (request, event) => {
+  const path = request.nextUrl.pathname;
+  if (request.method === "GET" && (path === "/assessments" || path === "/assessments/")) {
+    // The page checks live access before reading or rendering assessment data.
+    const response = NextResponse.next();
+    response.headers.set("Content-Security-Policy", contentSecurityPolicy(storageUploadOrigin(process.env.SUPABASE_URL)));
+    return response;
+  }
+  return protect(request, event);
+};
 
-// Anything listed here is NOT behind the session check.
-//   api/webhooks     — signed by GitHub, verified in the route
-//   api/agents/local — Claude Code hooks from developer machines
-//   api/cron         — Vercel Cron, guarded by CRON_SECRET in the route
-//   api/auth         — the sign-in flow itself
-//   api/health       — what an uptime monitor polls; it has no session, and a
-//                      health check behind a login only proves the login works
-// Everything else requires a signed-in user.
 export const config = {
+  runtime: "nodejs",
   matcher: [
-    "/((?!api/webhooks|api/agents/local|api/cron|api/auth|api/health|_next/static|_next/image|favicon.ico|login).*)",
+    "/((?!api/(?:webhooks|agents/local|cron|auth|health)(?:/|$)|_next/(?:static|image)(?:/|$)|favicon\\.ico$|login(?:/|$)).*)",
   ],
 };

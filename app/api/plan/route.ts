@@ -23,12 +23,9 @@ import { auth } from "@/auth";
 import { repos } from "@/app/lib/repos";
 import { canPlan } from "@/app/lib/roles";
 import { costOf, CHAT_MODEL } from "@/app/lib/agents";
+import { MAX_STEPS, MAX_PROMPT } from "@/app/lib/plan-limits";
 
 export const maxDuration = 120;
-
-/** As many as one prompt may become. */
-export const MAX_STEPS = 12;
-export const MAX_PROMPT = 4000;
 
 const TOOL: Anthropic.Tool = {
   name: "propose_tasks",

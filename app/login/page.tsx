@@ -18,17 +18,17 @@ import { BASE_CSS } from "@/app/ui/base-css";
  * rather than swallowing it.
  */
 const SIGNIN_ERRORS: Record<string, { title: string; detail: string }> = {
-  // Ours: the signIn callback could not reach the database. Auth.js maps every
+  // Ours: the signIn callback could not check account access. Auth.js maps every
   // non-allowlisted AuthError to this code — see SignInUnavailable in auth.ts.
   Configuration: {
     title: "Sign-in is unavailable",
     detail:
-      "The platform could not reach its database, so it could not check your account. This is not a problem with your account, and signing in again will not help until the database is back. Check /api/health — it names what is failing.",
+      "The platform could not check your account. Ask your administrator to check the database and sign-in setup at /api/health.",
   },
   AccessDenied: {
     title: "You do not have permission to sign in",
     detail:
-      "Google did not return an email address for this account. Use your work Google account.",
+      "Use the Google email that staff approved for you. Ask your inviter to check the address if you still cannot sign in.",
   },
   Verification: {
     title: "That sign-in link has expired",
@@ -83,8 +83,7 @@ export default async function Login({
         </form>
 
         <p className="foot">
-          Use your work Google account. Your account is created the first time
-          you sign in.
+          Use the Google account with the email address staff approved for you.
         </p>
       </div>
 

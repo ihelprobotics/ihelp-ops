@@ -75,3 +75,17 @@ Those are decisions with reasons, not omissions.
 - The change would widen who can read data about a person
 
 Stop and write down what you need. That is a correct outcome, not a failure.
+
+## Agent skills
+
+### Issue tracker
+
+Use [GitHub Issues](docs/agents/issue-tracker.md) to publish and read specs and tickets.
+
+### Triage labels
+
+Use the [triage label mapping](docs/agents/triage-labels.md) when triaging issues.
+
+### Domain docs
+
+Read the [single-context domain docs guide](docs/agents/domain.md) before exploring the codebase for an engineering skill.

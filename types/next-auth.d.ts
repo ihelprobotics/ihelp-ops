@@ -8,6 +8,7 @@
 // forget rather than a runtime surprise.
 
 import type { DefaultSession } from "next-auth";
+import type { DashboardAccess } from "@/app/lib/access-policy";
 
 declare module "next-auth" {
   /**
@@ -15,6 +16,9 @@ declare module "next-auth" {
    * User here is what makes session.user.login typecheck at the call sites.
    */
   interface User {
+    access?: DashboardAccess;
+    accessUnavailable?: boolean;
+    assessmentId?: string;
     /** GitHub login. Null until the account is linked. The attribution key. */
     login?: string | null;
     /** member | lead | cto | founder */
@@ -35,6 +39,10 @@ declare module "next-auth" {
 
 declare module "next-auth/jwt" {
   interface JWT {
+    access?: DashboardAccess;
+    accessUnavailable?: boolean;
+    googleSubject?: string;
+    assessmentId?: string;
     /** app_user.id. Named uid on the token, surfaced as user.id on the session. */
     uid?: string;
     login?: string | null;

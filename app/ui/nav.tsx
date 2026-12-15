@@ -7,7 +7,7 @@
 // client component with it.
 
 import Link from "next/link";
-import { isAdmin, canPlan } from "@/app/lib/roles";
+import { isAdmin, canPlan, canManageAssessments } from "@/app/lib/roles";
 
 const PAGES = [
   { href: "/", key: "board", label: "Board" },
@@ -25,6 +25,7 @@ const PAGES = [
   { href: "/leave", key: "leave", label: "Leave" },
   { href: "/me", key: "me", label: "Me" },
   { href: "/analytics", key: "analytics", label: "Analytics" },
+  { href: "/assessments", key: "assessments", label: "Assessments" },
   { href: "/admin", key: "admin", label: "Admin" },
 ] as const;
 
@@ -46,16 +47,22 @@ export type NavKey = (typeof PAGES)[number]["key"];
  * and somewhere to go instead of a blank screen.
  */
 export default function Nav({ current, role }: { current: NavKey; role: string }) {
-  const shown = PAGES.filter((p) =>
-    p.key === "admin" ? isAdmin(role) : p.key === "plan" ? canPlan(role) : true
-  );
+  const shown = PAGES.filter(({ key }) => {
+    if (key === "admin") return isAdmin(role);
+    if (key === "plan") return canPlan(role);
+    if (key === "assessments") return canManageAssessments(role);
+    return true;
+  });
   return (
     <nav className="nav">
-      {shown.map((p) => (
-        <Link key={p.key} href={p.href} className={p.key === current ? "on" : ""}>
-          {p.label}
-        </Link>
-      ))}
+      {shown.map((p) => {
+        const className = p.key === current ? "on" : "";
+        // The upload page has its own document security policy. A client-side
+        // transition would keep the policy of the previously loaded document.
+        return p.key === "assessments" || current === "assessments"
+          ? <a key={p.key} href={p.href} className={className}>{p.label}</a>
+          : <Link key={p.key} href={p.href} className={className}>{p.label}</Link>;
+      })}
     </nav>
   );
 }

@@ -111,14 +111,13 @@ shows("it still offers the only way in", clean, "Continue with Google");
 
 const config = await login("?error=Configuration");
 shows("a dead database says sign-in is unavailable", config, "Sign-in is unavailable");
-shows("and names the database as the cause", config, "could not reach its database");
-shows("and says it is not about your account", config, "not a problem with your account");
+shows("and points to the database setup", config, "check the database and sign-in setup");
 shows("and sends you where the answer is", config, "/api/health");
 hides("and does not say you lack permission", config, "do not have permission to sign in");
 
 const denied = await login("?error=AccessDenied");
 shows("a real refusal still says so", denied, "do not have permission to sign in");
-shows("and says what was missing", denied, "did not return an email address");
+shows("and points to the approved account", denied, "email that staff approved for you");
 
 const oauth = await login("?error=OAuthCallbackError");
 shows("a Google failure names Google", oauth, "Google did not complete the sign-in");
