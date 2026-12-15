@@ -20,6 +20,7 @@ export default function AssessmentHistory({ entries }: { entries: AssessmentHist
             {entry.events.map((event) => (
               <li key={event.id}>
                 {EVENTS[event.kind]}
+                {event.created_at && <> · <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</time></>}
                 {event.work_url && <> · <a href={event.work_url} rel="noreferrer">Open submission</a></>}
                 {event.note && <p className="description">{event.note}</p>}
               </li>

@@ -15,7 +15,8 @@ npm install
 cp .env.example .env.local     # fill in the values it names
 # apply db/schema.sql, then schema-people.sql, schema-people-growth.sql,
 # then schema-note-access.sql, schema-leave-rls.sql, schema-ledger-rls.sql,
-# schema-role-audit.sql, schema-chat.sql, schema-constraints.sql, then schema-assessment.sql
+# schema-role-audit.sql, schema-chat.sql, schema-constraints.sql, schema-assessment.sql,
+# then schema-portal-improvements.sql
 npm run dev
 ```
 
@@ -27,7 +28,11 @@ Apply `db/schema-assessment.sql` before deploying the new sign-in rules.
 Existing active members can sign in with their approved Google email. On a fresh
 database, insert the first CTO or founder’s email and role into `app_user` before
 signing in. The CTO or founder can pre-approve additional dashboard members on
-**Assessments**.
+**Admin → People**.
+
+Apply `db/schema-portal-improvements.sql` to the existing Production database
+before deploying portal improvement code. It adds the permissions and tables
+for assessment changes, leave date changes, and safe Plan publication retries.
 
 For assessment materials, set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in
 the server environment. The migration configures the private
@@ -89,6 +94,7 @@ npm run test:analytics  # every figure on /analytics, from seeded rows  (needs n
 npm run test:assign     # who may take work, across every repo      (needs npm run dev)
 npm run test:admin      # roles, tiers, and who may change them     (needs npm run dev)
 npm run test:assessment # starts the production build against a test database
+npm run test:portal     # initializes an empty loopback database and runs portal checks
 npm run test:chat       # talking to an agent, and who cannot read it (needs npm run dev)
 npm run test:create     # opening a task, and what it refuses      (needs npm run dev)
 npm run test:dispatch   # who may turn a conversation into a run   (needs npm run dev)
@@ -101,6 +107,8 @@ assert that they left nothing behind.
 `test:assessment` exercises the production build against a migrated test
 database. Local Google, Storage, and GitHub fixtures let it exercise sign-in,
 file access, and the standard dashboard without contacting the live services.
+For the full local portal check, build first, set `PORTAL_TEST_DATABASE_URL` to
+an empty disposable database on loopback, and run `npm run test:portal`.
 
 ## Read the docs in this order
 

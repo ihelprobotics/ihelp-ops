@@ -29,7 +29,6 @@ ${BASE_CSS}
 .assessment .attachments { list-style: none; margin: 0 0 10px; padding: 0; }
 .assessment .attachments a { display: flex; align-items: center; min-height: 44px; gap: 8px; overflow-wrap: anywhere; }
 .assessment .filesize { color: var(--ink-2); white-space: nowrap; }
-.assessment .signout { flex: none; }
 .assessment .copy-link { margin: 12px 0 0; display: grid; gap: 8px; }
 .assessment .action-divider { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .assessment .status { color: var(--accent-ink); font-weight: 600; }

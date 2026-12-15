@@ -22,6 +22,7 @@ export type AssessmentCard = {
   title: string;
   instructions: string;
   files: AssessmentFile[];
+  archived_at?: string | null;
 };
 
 export type AttemptState = "claimed" | "submitted" | "changes_requested" | "approved" | "released";
@@ -31,6 +32,7 @@ export type AssessmentEvent = {
   kind: "claimed" | "submitted" | "changes_requested" | "approved" | "released";
   note: string | null;
   work_url: string | null;
+  created_at?: string;
 };
 
 export type AssessmentHistoryEntry = {
@@ -47,6 +49,9 @@ export type AssessmentCandidate = {
   github_login: string;
   state: CandidateState;
   lead_label: string | null;
+  lead_id?: string;
+  email_editable?: boolean;
+  waiting_since?: string | null;
   attempt_id: string | null;
   task_id: string | null;
   task_title: string | null;

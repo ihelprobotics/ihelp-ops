@@ -78,7 +78,7 @@ export default async function NewTaskPage() {
       <style dangerouslySetInnerHTML={{ __html: BASE_CSS + PAGE_CSS }} />
       <header className="top">
         <h1>Open a task</h1>
-        <Nav current="new" role={role} />
+          <Nav current="new" role={role} email={session?.user?.email} />
       </header>
 
       {error ? (
@@ -104,6 +104,7 @@ export default async function NewTaskPage() {
           <section>
             <div className="card">
               <NewTaskForm
+                accountId={session?.user?.id ?? ""}
                 repos={list}
                 canRunAgents={withAgents}
                 defaultRepo={defaultRepo}

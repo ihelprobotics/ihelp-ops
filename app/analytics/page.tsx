@@ -23,16 +23,21 @@ const hrs = (h: number | null) => (h === null ? "—" : h < 48 ? `${h}h` : `${Ma
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const pct = (part: number, whole: number) => (whole === 0 ? "—" : `${Math.round((part / whole) * 100)}%`);
 
-export default async function AnalyticsPage() {
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ repo?: string; range?: string }> }) {
   const session = await auth();
+  const filters = await searchParams;
+  const range = ["7", "30", "90"].includes(filters.range ?? "") ? filters.range! : "";
   // The Admin link, shown only to those it is for. The page itself checks too.
   const role = session?.user?.role ?? "";
   let list: string[] = [];
+  let options: string[] = [];
   let a: Awaited<ReturnType<typeof loadAnalytics>> | null = null;
   let error = "";
   try {
-    list = (await repos()).map((r) => r.full);
-    a = await loadAnalytics(list);
+    options = (await repos()).map((r) => r.full);
+    list = options.includes(filters.repo ?? "") ? [filters.repo!] : options;
+    const since = range ? new Date(Date.now() - Number(range) * 86_400_000).toISOString() : null;
+    a = await loadAnalytics(list, since);
   } catch (e: any) {
     error = e?.message ?? String(e);
   }
@@ -43,7 +48,7 @@ export default async function AnalyticsPage() {
         <div>
           <h1>Analytics</h1>
           <p className="sub">{list.length ? list.join(" · ") : "no repositories configured"}</p>
-          <Nav current="analytics" role={role} />
+          <Nav current="analytics" role={role} email={session?.user?.email} />
         </div>
         {session?.user && (
           <div className="who">
@@ -52,6 +57,18 @@ export default async function AnalyticsPage() {
           </div>
         )}
       </header>
+
+      <form className="row" role="search">
+        <label>Repository <select name="repo" defaultValue={options.includes(filters.repo ?? "") ? filters.repo : ""}>
+          <option value="">All repositories</option>{options.map((item) => <option key={item}>{item}</option>)}
+        </select></label>
+        <label>Date range <select name="range" defaultValue={range}>
+          <option value="">All dates</option><option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option><option value="90">Last 90 days</option>
+        </select></label>
+        <button>Apply filters</button>
+      </form>
+      {range && <p className="muted small">The date range applies to recorded events and agent runs. Open work reflects the current Board.</p>}
 
       {error && <div className="error">{error}</div>}
 
@@ -81,12 +98,19 @@ export default async function AnalyticsPage() {
                 <span className="num"><b>{hrs(a.cycle.median)}</b><span>median cycle time, {a.cycle.n} merged</span></span>
                 <span className="num"><b>{hrs(a.cycle.slowest)}</b><span>slowest</span></span>
                 <span className="num"><b>{hrs(a.review.median)}</b><span>median review wait</span></span>
-                <span className="num"><b>{a.review.waiting}</b><span>open, not yet approved</span></span>
+                <span className="num"><b>{a.review.waiting}</b><span><a href="#waiting-for-review">open, waiting for review</a></span></span>
                 <span className="num">
                   <b>{pct(a.rework.reworked, a.rework.merged)}</b>
                   <span>needed more commits after merge</span>
                 </span>
               </div>
+              <details id="waiting-for-review">
+                <summary>Tasks waiting for review</summary>
+                {!a.review.waitingTasks.length && <p>No recorded PRs are awaiting review in this range.</p>}
+                <ul>{a.review.waitingTasks.map((item) => <li key={`${item.repo}:${item.task_number}:${item.opened_at}`}>
+                  <Link href={`/task/${item.repo}/${item.task_number}`}>{item.repo}#{item.task_number}</Link>
+                </li>)}</ul>
+              </details>
               <p className="muted small" style={{ marginTop: 10 }}>
                 Issue opened to pull request merged, and pull request opened to
                 first human approval. These are elapsed hours — how long the work

@@ -19,6 +19,10 @@ import { PEOPLE_CSS } from "@/app/ui/people-css";
 import Nav from "@/app/ui/nav";
 import RequestForm from "./request-form";
 import Decide from "./decide";
+import LeaveChange from "./change";
+import Upcoming from "./upcoming";
+import { upcomingLeave } from "@/app/lib/upcoming-leave";
+import { withUser } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -35,12 +39,24 @@ export default async function LeavePage() {
   let view: Awaited<ReturnType<typeof loadLeave>> | null = null;
   let me: Awaited<ReturnType<typeof loadViewer>> = null;
   let error = "";
+  let dates: Awaited<ReturnType<typeof upcomingLeave>> = [];
+  let changes: { id: string; leave_id: string; user_id: string; name: string | null; starts_on: string; ends_on: string; status: string }[] = [];
 
   try {
     if (!session?.user?.email) throw new Error("Sign in to book leave.");
     me = await loadViewer(session.user.email);
-    if (!me) throw new Error(`No account in app_user for ${session.user.email}. Signing in creates one, so this means the row was removed — ask your pod lead.`);
+    if (!me) throw new Error(`No active account was found for ${session.user.email}. Ask an administrator to approve your email.`);
     view = await loadLeave(me);
+    [dates, changes] = await Promise.all([
+      upcomingLeave(),
+      withUser(me.id, me.role, (tx) => tx<typeof changes>`
+        select c.id, c.leave_id, r.user_id, coalesce(u.name, u.email) as name,
+               c.starts_on::text, c.ends_on::text, c.status
+        from leave_change_request c join leave_request r on r.id = c.leave_id
+        join app_user u on u.id = r.user_id
+        where r.user_id = ${me.id} or c.status = 'pending'
+        order by c.created_at desc`),
+    ]);
   } catch (e: any) {
     error = e?.message ?? String(e);
   }
@@ -51,7 +67,7 @@ export default async function LeavePage() {
         <div>
           <h1>Leave</h1>
           <p className="sub">{me?.lead_email ? `decided by ${me.lead_email}` : "no lead set — the CTO decides"}</p>
-          <Nav current="leave" role={role} />
+          <Nav current="leave" role={role} email={session?.user?.email} />
         </div>
         {me && (
           <div className="who">
@@ -120,6 +136,18 @@ export default async function LeavePage() {
             </section>
           )}
 
+          {view.queue !== null && changes.some((change) => change.user_id !== me?.id && change.status === "pending") && (
+            <section>
+              <h2>Leave date changes to review</h2>
+              <div className="card">{changes.filter((change) => change.user_id !== me?.id && change.status === "pending").map((change) =>
+                <div className="row" key={change.id}>
+                  <span>{change.name} · {change.starts_on} → {change.ends_on}</span>
+                  <LeaveChange id={change.id} decide />
+                </div>
+              )}</div>
+            </section>
+          )}
+
           <section>
             <h2>Yours</h2>
             <div className="card">
@@ -143,6 +171,11 @@ export default async function LeavePage() {
                     </span>
                     <span className={`st ${r.status}`}>{r.status}</span>
                     {r.status === "pending" && <Decide id={r.id} mine />}
+                    {r.status === "approved" && (
+                      changes.some((change) => change.leave_id === r.id && change.status === "pending")
+                        ? <span className="muted small">Date change awaiting a decision</span>
+                        : <details><summary>Request different dates</summary><LeaveChange id={r.id} /></details>
+                    )}
                   </div>
                 ))
               )}
@@ -165,6 +198,7 @@ export default async function LeavePage() {
               )}
             </div>
           </section>
+          <Upcoming dates={dates} />
         </>
       )}
 

@@ -19,7 +19,8 @@
 
 import Link from "next/link";
 import { auth } from "@/auth";
-import { sql, withUser } from "@/lib/db";
+import { sql } from "@/lib/db";
+import { loadChatPage, type ChatPage } from "@/app/lib/chat-page";
 import { repos } from "@/app/lib/repos";
 import { openWorkForAll } from "@/app/lib/work";
 import { AGENTS, CHAT_AGENTS, agentName, canDispatch } from "@/app/lib/agents";
@@ -29,7 +30,7 @@ import Chat from "@/app/task/[owner]/[name]/[number]/chat";
 
 export const dynamic = "force-dynamic";
 
-type Search = { agent?: string; repo?: string; issue?: string };
+type Search = { agent?: string; repo?: string; issue?: string; q?: string };
 
 export default async function AgentsPage({
   searchParams,
@@ -39,6 +40,21 @@ export default async function AgentsPage({
   const session = await auth();
   const role = session?.user?.role ?? "";
   const sp = await searchParams;
+  const query = typeof sp.q === "string" ? sp.q.trim().slice(0, 120) : "";
+  let myRuns: { id: string; agent: string; repo: string; issue_number: number; status: string;
+    updated_at: string; logs_url: string | null; pr_url: string | null; cost_usd: number | null }[] = [];
+  let runsError = "";
+  if (session?.user?.id) {
+    try {
+      myRuns = await sql<typeof myRuns>`
+        select id, agent, repo, issue_number, status, coalesce(finished_at, started_at) as updated_at,
+               logs_url, pr_url, cost_usd::float
+        from agent_run where requester_id = ${session.user.id}
+        order by started_at desc limit 25`;
+    } catch {
+      runsError = "Your recent runs could not be loaded. Refresh to try again.";
+    }
+  }
 
   // An unknown agent in the URL is not silently swapped for a working one —
   // that would answer a question nobody asked, in a voice that is not theirs.
@@ -71,6 +87,8 @@ export default async function AgentsPage({
     listError = e?.message ?? String(e);
   }
 
+  const matchingTasks = tasks.filter((task) =>
+    `${task.repo} #${task.number} ${task.title}`.toLowerCase().includes(query.toLowerCase()));
   const chosen =
     sp.repo && sp.issue && /^\d+$/.test(sp.issue)
       ? tasks.find((t) => t.repo === sp.repo && t.number === Number(sp.issue)) ?? null
@@ -81,29 +99,11 @@ export default async function AgentsPage({
 
   // The stored thread for this person, this agent and this task. Read through
   // withUser so the chat policies apply — the same read the task page does.
-  let history: { agent: string; messages: any[] } = { agent, messages: [] };
+  let history: ChatPage = { agent, messages: [] };
   let historyError = "";
   if (session?.user?.id && chosen) {
     try {
-      history = await withUser(session.user.id, session.user.role ?? "member", async (tx) => {
-        const [t] = await tx<any[]>`
-          select id from chat_thread
-           where user_id = ${session.user.id} and repo = ${chosen.repo}
-             and issue_number = ${chosen.number} and agent = ${agent}
-           order by created_at desc limit 1`;
-        if (!t) return { agent, messages: [] };
-        const rows = await tx<any[]>`
-          select role, content, cost_usd from chat_message
-           where thread_id = ${t.id} order by created_at, id limit 100`;
-        return {
-          agent,
-          messages: rows.map((r) => ({
-            role: r.role,
-            content: r.content,
-            cost: r.cost_usd ? Number(r.cost_usd) : undefined,
-          })),
-        };
-      });
+      history = await loadChatPage({ id: session.user.id, role }, chosen.repo, chosen.number, agent);
     } catch (e: any) {
       historyError = e?.message ?? String(e);
     }
@@ -132,9 +132,24 @@ export default async function AgentsPage({
             Ask an agent about a task, then hand it the work. Talking changes
             nothing — the pull request is what changes anything.
           </p>
-          <Nav current="agents" role={role} />
+          <Nav current="agents" role={role} email={session?.user?.email} />
         </div>
       </header>
+
+      <section className="card" aria-labelledby="my-runs">
+        <h2 id="my-runs">My recent runs</h2>
+        {runsError ? <p role="alert">{runsError}</p> : !myRuns.length && <p>No runs yet.</p>}
+        {myRuns.map((run) => (
+          <div className="row" key={run.id}>
+            <Link href={`/task/${run.repo}/${run.issue_number}`}>{run.repo}#{run.issue_number}</Link>
+            <span>{agentName(run.agent)} · {run.status.replace("_", " ")}</span>
+            <time dateTime={run.updated_at}>{new Date(run.updated_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</time>
+            {run.cost_usd !== null && <span>${run.cost_usd.toFixed(2)}</span>}
+            {run.logs_url?.startsWith("https://github.com/") && <a href={run.logs_url}>Workflow log</a>}
+            {run.pr_url?.startsWith("https://github.com/") && <a href={run.pr_url}>Pull request</a>}
+          </div>
+        ))}
+      </section>
 
       {badAgent && (
         <div className="error">
@@ -208,6 +223,12 @@ export default async function AgentsPage({
 
             {!chosen && (
               <div className="task-pick">
+                <form role="search">
+                  <input type="hidden" name="agent" value={agent} />
+                  <label>Find a task <input type="search" name="q" defaultValue={query} maxLength={120} /></label>{" "}
+                  <button>Search</button>
+                </form>
+                {query && !matchingTasks.length && <p>No tasks match this search.</p>}
                 {tasks.length === 0 && !listError ? (
                   <p className="muted small">
                     Nothing is open in any configured repository, so there is
@@ -220,7 +241,7 @@ export default async function AgentsPage({
                       A conversation is always about a task. Pick one:
                     </p>
                     <ul className="tasks">
-                      {tasks.map((t) => (
+                      {matchingTasks.map((t) => (
                         <li key={`${t.repo}#${t.number}`}>
                           <Link href={href({ repo: t.repo, issue: String(t.number) })}>
                             <code>{t.repo}#{t.number}</code> {t.title}

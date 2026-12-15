@@ -21,7 +21,7 @@
 // default, and stands in as the list when neither of the above is set — so a
 // one-repository setup needs no new configuration at all.
 
-import { ghFetch, expectList } from "@/app/lib/github";
+import { ghList } from "@/app/lib/github";
 
 export type Repo = { owner: string; name: string; full: string };
 
@@ -77,8 +77,7 @@ export async function repos(): Promise<Repo[]> {
   if (org) {
     if (cache && cache.org === org && Date.now() - cache.at < TTL_MS) return cache.list;
 
-    const { body } = await ghFetch(`/orgs/${org}/repos?per_page=100&sort=full_name`);
-    const all = expectList(body, `repositories in ${org}`);
+    const all = await ghList(`/orgs/${org}/repos?per_page=100&sort=full_name`, `repositories in ${org}`);
 
     // Archived repositories are read-only history. Showing their issues on the
     // board would offer work nobody can branch from or merge into.

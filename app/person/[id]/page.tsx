@@ -46,14 +46,14 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
   }
 
   if (!error && !view) notFound();
-  if (view) return <Person view={view} self={view.isSelf} role={role} />;
+  if (view) return <Person view={view} self={view.isSelf} role={role} email={session?.user?.email} />;
 
   return (
     <main className="wrap">
       <header className="top">
         <div>
           <h1>Person</h1>
-          <Nav current="team" role={role} />
+          <Nav current="team" role={role} email={session?.user?.email} />
         </div>
       </header>
       <div className="error">{error}</div>

@@ -62,7 +62,7 @@ export default function Chat({
   name: string;
   issue: number;
   initialAgent: string;
-  history: { agent: string; messages: Msg[] };
+  history: { agent: string; messages: Msg[]; before?: string };
   me: Me;
 }) {
   const [agent, setAgent] = useState(initialAgent);
@@ -71,9 +71,15 @@ export default function Chat({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [spent, setSpent] = useState(0);
+  const [before, setBefore] = useState(history.before);
+  const [reading, setReading] = useState(false);
+  const preserveScroll = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [msgs, busy]);
+  useEffect(() => {
+    if (preserveScroll.current) preserveScroll.current = false;
+    else endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [msgs, busy]);
 
   // What to put in the brief box as a starting point: the last thing this
   // person actually asked for. The agent's reply is not used — it is the
@@ -169,24 +175,40 @@ export default function Chat({
     }
   }
 
-  function switchAgent(next: string) {
-    setAgent(next);
-    setMsgs([]);
+  async function loadMessages(next: string, older?: string) {
+    if (reading || busy) return;
+    setReading(true);
     setErr("");
-    // Each agent keeps its own thread. Switching shows an empty box rather than
-    // the previous agent's conversation; reload the page to see the stored one.
+    try {
+      const query = new URLSearchParams({ repo: `${owner}/${name}`, issue: String(issue), agent: next });
+      if (older) query.set("before", older);
+      const response = await fetch(`/api/chat/history?${query}`, { signal: AbortSignal.timeout(12_000) });
+      const page = await response.json();
+      if (!response.ok) throw new Error(page.error || "Could not read the conversation.");
+      preserveScroll.current = !!older;
+      setAgent(next);
+      setBefore(page.before);
+      setMsgs((current) => older ? [...page.messages, ...current] : page.messages);
+    } catch (error) {
+      setErr((error as Error).message);
+    } finally {
+      setReading(false);
+    }
   }
 
   return (
     <div className="chat">
       <div className="chat-top">
-        <select value={agent} disabled={busy} onChange={(e) => switchAgent(e.target.value)}>
+        <select aria-label="Agent" value={agent} disabled={busy || reading} onChange={(e) => loadMessages(e.target.value)}>
           {AGENTS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
         {spent > 0 && <span className="muted small">{`$${spent.toFixed(4)} this session`}</span>}
       </div>
 
       <div className="msgs">
+        {before && <button type="button" disabled={reading || busy} onClick={() => loadMessages(agent, before)}>
+          {reading ? "Loading messages…" : "Load older messages"}
+        </button>}
         {msgs.length === 0 && !busy && (
           <p className="muted small" style={{ margin: 0 }}>
             Ask about this task — what it needs, how the code around it works,

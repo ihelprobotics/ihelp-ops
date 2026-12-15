@@ -7,6 +7,7 @@
 // client component with it.
 
 import Link from "next/link";
+import AccountMenu from "./account-menu";
 import { isAdmin, canPlan, canManageAssessments } from "@/app/lib/roles";
 
 const PAGES = [
@@ -46,7 +47,7 @@ export type NavKey = (typeof PAGES)[number]["key"];
  * one checks the role itself, and somebody who types the URL gets the reason
  * and somewhere to go instead of a blank screen.
  */
-export default function Nav({ current, role }: { current: NavKey; role: string }) {
+export default function Nav({ current, role, email }: { current: NavKey; role: string; email?: string | null }) {
   const shown = PAGES.filter(({ key }) => {
     if (key === "admin") return isAdmin(role);
     if (key === "plan") return canPlan(role);
@@ -54,16 +55,19 @@ export default function Nav({ current, role }: { current: NavKey; role: string }
     return true;
   });
   return (
-    <nav className="nav">
+    <div className="nav-with-account">
+    <nav className="nav" aria-label="Main navigation">
       {shown.map((p) => {
         const className = p.key === current ? "on" : "";
         // The upload page has its own document security policy. A client-side
         // transition would keep the policy of the previously loaded document.
         return p.key === "assessments" || current === "assessments"
-          ? <a key={p.key} href={p.href} className={className}>{p.label}</a>
-          : <Link key={p.key} href={p.href} className={className}>{p.label}</Link>;
+          ? <a key={p.key} href={p.href} className={className} aria-current={className ? "page" : undefined}>{p.label}</a>
+          : <Link key={p.key} href={p.href} className={className} aria-current={className ? "page" : undefined}>{p.label}</Link>;
       })}
     </nav>
+    <AccountMenu email={email} role={role} />
+    </div>
   );
 }
 

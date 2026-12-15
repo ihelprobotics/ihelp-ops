@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   const me = await loadViewer(session.user.email);
   if (!me) {
     return NextResponse.json(
-      { error: `No account in app_user for ${session.user.email}. Signing in creates one, so this means the row was removed — ask your pod lead.` },
+      { error: `No active account was found for ${session.user.email}. Ask an administrator to approve your email.` },
       { status: 403 }
     );
   }
@@ -40,15 +40,9 @@ export async function POST(req: Request) {
   if (incoherent) return NextResponse.json({ error: incoherent }, { status: 400 });
 
   try {
-    // The overlap check and the insert are one transaction, run as this person,
-    // so the policies in db/schema-leave-rls.sql apply to both. Splitting them
-    // across two connections would leave a window in which the same dates could
-    // be booked twice — and would run the insert as a role that bypasses the
-    // policy saying you may only book your own leave.
     const created = await withUser(me.id, me.role, async (tx) => {
-      // Two rows covering the same day would put the same person in and out of
-      // on_leave_today depending on which one a query happened to read first,
-      // and the digest reads that view to decide who not to email.
+      // Serialize bookings for this person even across server instances.
+      await tx`select pg_advisory_xact_lock(hashtextextended('leave:' || ${me.id}, 0))`;
       const clash = await clashingRequests(tx, me.id, leave.starts_on, leave.ends_on);
       if (clash.length) return { clash: clash[0] };
 

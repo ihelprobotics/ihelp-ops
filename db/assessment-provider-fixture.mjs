@@ -7,6 +7,7 @@ const keyId = "assessment-test";
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const fetchLive = globalThis.fetch;
 const json = (data) => Response.json(data);
+const createdIssues = [];
 const discovery = {
   issuer, authorization_endpoint: issuer + "/assessment-test/authorize",
   token_endpoint: issuer + "/assessment-test/token",
@@ -40,11 +41,31 @@ globalThis.fetch = async (input, options) => {
       return json({ resources: { core: { limit: 5000, remaining: 4999, reset: Math.floor(Date.now() / 1000) + 3600 } } });
     }
     if (url.pathname === "/repos/assessment-fixture/board/issues") {
-      return json([{
+      if ((options?.method ?? "GET") === "POST") {
+        const { title, body } = JSON.parse(options.body);
+        if (title === "Retry fixture") return Response.json({ message: "Retry with a new title" }, { status: 422 });
+        const issue = { title, body, number: 10 + createdIssues.length, assignee: null, labels: [],
+          updated_at: new Date().toISOString(),
+          html_url: "https://github.com/assessment-fixture/board/issues/" + (10 + createdIssues.length) };
+        createdIssues.push(issue);
+        if (title === "Response lost fixture") throw new Error("Fixture drops the response after recording the issue");
+        return Response.json(issue, { status: 201 });
+      }
+      if (url.searchParams.get("page") === "2") {
+        return json([{ number: 2, title: "Issue on second page", html_url: "https://github.com/assessment-fixture/board/issues/2",
+          updated_at: new Date().toISOString(), assignee: null, labels: [] }]);
+      }
+      const items = [{
         number: 1, title: "Standard dashboard task fixture",
         html_url: "https://github.com/assessment-fixture/board/issues/1",
         updated_at: new Date().toISOString(), assignee: null, labels: [],
-      }]);
+      }, ...createdIssues];
+      return Response.json(items, { headers: {
+        Link: '<https://api.github.com/repos/assessment-fixture/board/issues?state=open&per_page=100&page=2>; rel="next"',
+      } });
+    }
+    if (url.pathname === "/repos/assessment-fixture/board/actions/workflows/agent-run.yml/dispatches") {
+      return new Response(null, { status: 204 });
     }
     if (url.pathname === "/repos/assessment-fixture/board/branches") return json([]);
     throw new Error("Unexpected GitHub fixture request: " + url.pathname);

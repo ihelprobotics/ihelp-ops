@@ -110,6 +110,26 @@ export async function POST(req: Request, { params }: Ctx) {
     // line behind it is the thing this table exists to prevent, and two
     // statements outside a transaction is exactly how that happens.
     const updated = await sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended('app_user_admin_changes', 0))`;
+      const [currentActor] = await tx<{ id: string; role: string }[]>`
+        select id, role from app_user where id = ${actor.id} and active`;
+      if (!currentActor) return { error: "Your account can no longer manage dashboard roles." };
+      const [current] = await tx<any[]>`
+        select id, name, email, gh_login, role, agent_tier, pod, lead_email, active
+          from app_user where id = ${id} for update`;
+      if (!current) return { error: "The account is no longer available." };
+      const [{ n: admins }] = await tx<{ n: number }[]>`
+        select count(*)::int as n from app_user where active and role in ('cto','founder') and id <> ${id}`;
+      const refusalNow = validatePersonPatch(currentActor, current, patch, admins);
+      if (refusalNow) return { error: refusalNow };
+      if (patch.gh_login) {
+        await tx`select pg_advisory_xact_lock(hashtextextended('assessment:github:' || lower(${patch.gh_login}), 0))`;
+        const [owner] = await tx`select id from app_user where lower(gh_login) = lower(${patch.gh_login}) and id <> ${id}`;
+        if (owner) return { conflict: "That GitHub username is already linked to another dashboard account." };
+      }
+      if (Object.keys(patch).some((key) => (subject[key] ?? null) !== (current[key] ?? null))) {
+        return { conflict: "This account changed while you were editing it. Reload Admin before saving." };
+      }
       const [row] = await tx<any[]>`
         update app_user set ${tx(patch as Record<string, any>)}
          where id = ${id}
@@ -119,14 +139,16 @@ export async function POST(req: Request, { params }: Ctx) {
         insert into role_change (subject_id, actor_id, changed)
         values (${id}, ${actor.id}, ${tx.json(changed as any)})`;
 
-      return row;
+      return { person: row };
     });
+    if (updated.error) return NextResponse.json({ error: updated.error }, { status: 403 });
+    if (updated.conflict) return NextResponse.json({ error: updated.conflict }, { status: 409 });
 
     const said = Object.entries(changed)
       .map(([k, v]) => `${k} → ${v.to === null ? "cleared" : v.to}`)
       .join(", ");
     return NextResponse.json({
-      person: updated,
+      person: updated.person,
       message: `${subject.name ?? "That account"}: ${said}.`,
     });
   } catch (e: any) {

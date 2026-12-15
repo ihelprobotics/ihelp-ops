@@ -14,7 +14,9 @@ import Nav from "@/app/ui/nav";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
 import type { PersonView } from "@/app/lib/person";
 
-export default function Person({ view, self, role = "" }: { view: PersonView; self: boolean; role?: string }) {
+export default function Person({ view, self, role = "", email }: {
+  view: PersonView; self: boolean; role?: string; email?: string | null;
+}) {
   const s = view.subject;
   const d = view.delivered;
 
@@ -28,7 +30,7 @@ export default function Person({ view, self, role = "" }: { view: PersonView; se
             {s.gh_login ? `@${s.gh_login}` : "GitHub not linked"} · {s.role} · {s.agent_tier}
             {s.pod ? ` · ${s.pod}` : ""}
           </p>
-          <Nav current={self ? "me" : "team"} role={role} />
+          <Nav current={self ? "me" : "team"} role={role} email={email} />
         </div>
       </header>
 

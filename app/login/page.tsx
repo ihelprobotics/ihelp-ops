@@ -76,7 +76,7 @@ export default async function Login({
         <form
           action={async () => {
             "use server";
-            await signIn("google", { redirectTo: "/" });
+            await signIn("google", { redirectTo: "/" }, { prompt: "select_account" });
           }}
         >
           <button className="go">Continue with Google</button>

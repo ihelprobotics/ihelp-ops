@@ -133,6 +133,15 @@ const storage = createServer(async (req, res) => {
     }
     if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
     const url = new URL(req.url, "http://localhost");
+    if (req.method === "DELETE" && url.pathname === "/storage/v1/object/assessment-materials") {
+      if (req.headers.apikey !== storageKey || req.headers.authorization !== `Bearer ${storageKey}`) {
+        return json(res, 403, { code: "InvalidJWT" });
+      }
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      for (const key of JSON.parse(Buffer.concat(chunks)).prefixes) objects.delete(key);
+      return json(res, 200, []);
+    }
     const match = url.pathname.match(
       /^\/storage\/v1\/object\/(info|upload\/sign|authenticated)\/assessment-materials\/(.+)$/
     );
@@ -213,7 +222,7 @@ async function seed(client) {
   for (const filename of [
     "schema.sql", "schema-people.sql", "schema-people-growth.sql", "schema-note-access.sql",
     "schema-leave-rls.sql", "schema-ledger-rls.sql", "schema-role-audit.sql", "schema-chat.sql",
-    "schema-constraints.sql", "schema-assessment.sql",
+    "schema-constraints.sql", "schema-assessment.sql", "schema-portal-improvements.sql",
   ]) await client.query(await readFile(join(project, "db", filename), "utf8"));
   await client.query("grant usage on schema public to authenticated; grant select, insert, update, delete on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated");
   const staff = identities.staff;

@@ -12,7 +12,7 @@
 // an empty task that looks finished.
 
 import { sql } from "@/lib/db";
-import { ghFetch, expectList, branchState } from "@/app/lib/github";
+import { ghFetch, ghList, branchState } from "@/app/lib/github";
 import { stageOf, stageLabel, branchIsForTask } from "@/app/lib/progress";
 
 export type TaskDetail = Awaited<ReturnType<typeof loadTask>>;
@@ -20,10 +20,10 @@ export type TaskDetail = Awaited<ReturnType<typeof loadTask>>;
 export async function loadTask(repo: string, number: number) {
   const owner = repo.split("/")[0];
 
-  const [issueRes, commentsRes, branchesRes] = await Promise.all([
+  const [issueRes, comments, branchRows] = await Promise.all([
     ghFetch(`/repos/${repo}/issues/${number}`, { allow: [404] }),
-    ghFetch(`/repos/${repo}/issues/${number}/comments?per_page=100`, { allow: [404] }),
-    ghFetch(`/repos/${repo}/branches?per_page=100`),
+    ghList(`/repos/${repo}/issues/${number}/comments?per_page=100`, "comments", { allow: [404] }),
+    ghList(`/repos/${repo}/branches?per_page=100`, "branches"),
   ]);
 
   if (issueRes.status === 404) return null;
@@ -38,7 +38,7 @@ export async function loadTask(repo: string, number: number) {
     );
   }
 
-  const branches: string[] = expectList(branchesRes.body, "branches").map((b: any) => b.name);
+  const branches: string[] = branchRows.map((b) => b.name);
   const taskBranches = branches.filter((b) => branchIsForTask(b, number));
 
   // A task can carry two branches — one a person started, one an agent opened.
@@ -96,7 +96,7 @@ export async function loadTask(repo: string, number: number) {
     prBranch,
     pr: pr as (typeof states)[number] | null,
     openIn: prBranch ? openIn(repo, prBranch) : taskBranches[0] ? openIn(repo, taskBranches[0]) : null,
-    comments: expectList(commentsRes.status === 404 ? [] : commentsRes.body, "comments").map((c: any) => ({
+    comments: comments.map((c: any) => ({
       author: c.user?.login ?? "unknown",
       body: c.body ?? "",
       url: c.html_url as string,

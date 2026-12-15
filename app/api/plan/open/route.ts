@@ -23,8 +23,9 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { repos } from "@/app/lib/repos";
 import { canPlan } from "@/app/lib/roles";
-import { openTask } from "@/app/lib/github";
-import { noteNewTask, forgetWork } from "@/app/lib/work";
+import { forgetWork } from "@/app/lib/work";
+import { randomUUID } from "node:crypto";
+import { publishPlanItem } from "@/app/lib/plan-publication";
 import { MAX_STEPS, MAX_PROMPT } from "@/app/lib/plan-limits";
 
 export const maxDuration = 120;
@@ -63,9 +64,15 @@ export async function POST(req: Request) {
   }
 
   const tasks = incoming.map((t: any) => ({
+    id: typeof t?.id === "string" ? t.id : randomUUID(),
     title: String(t?.title ?? "").trim(),
     body: String(t?.body ?? ""),
   }));
+  const ids = new Set(tasks.map((task: { id: string }) => task.id.toLowerCase()));
+  if (ids.size !== tasks.length || tasks.some((task: { id: string }) =>
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(task.id))) {
+    return NextResponse.json({ error: "Each draft task needs its own valid publication ID." }, { status: 400 });
+  }
 
   if (tasks.length === 0) {
     return NextResponse.json({ error: "Nothing was selected, so nothing was opened." }, { status: 400 });
@@ -117,6 +124,7 @@ export async function POST(req: Request) {
 
   const results: {
     title: string;
+    id: string;
     ok: boolean;
     number?: number;
     url?: string;
@@ -125,20 +133,16 @@ export async function POST(req: Request) {
 
   for (const t of tasks) {
     try {
-      const made = await openTask({
-        repo,
-        title: t.title,
-        body: (t.body ? t.body : "_No description._") + provenance,
+      const made = await publishPlanItem({
+        id: session.user.id,
         login: session.user.login,
         name: session.user.name ?? null,
+      }, repo, {
+        id: t.id, title: t.title, body: (t.body ? t.body : "_No description._") + provenance,
       });
-      // The board reads GitHub's issue list, which is not read-your-writes —
-      // without this the person who just opened these sees a board missing
-      // them and opens them again.
-      noteNewTask(repo, made.issue);
-      results.push({ title: t.title, ok: true, number: made.number, url: made.url });
+      results.push({ id: t.id, title: t.title, ok: true, number: made.number ?? undefined, url: made.url ?? undefined });
     } catch (e: any) {
-      results.push({ title: t.title, ok: false, error: e?.message ?? String(e) });
+      results.push({ id: t.id, title: t.title, ok: false, error: e?.message ?? String(e) });
     }
   }
 

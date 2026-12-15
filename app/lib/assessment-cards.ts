@@ -3,12 +3,12 @@ import {
   ASSESSMENT_FILE_TYPES, MAX_ASSESSMENT_FILES, MAX_ASSESSMENT_FILE_BYTES,
   AssessmentError, assessmentText, assessmentUuid, type AssessmentActor, type AssessmentFile,
 } from "./assessment-model";
-import { assessmentStoredFile, assessmentUploadUrl, openAssessmentFile } from "./assessment-storage";
+import { assessmentStoredFile, assessmentUploadUrl, openAssessmentFile, removeAssessmentFiles } from "./assessment-storage";
 import { matchesAssessmentFile } from "./assessment-file-format";
 
 type ExpectedFile = Omit<AssessmentFile, "id">;
 type DraftFile = AssessmentFile & { position: number };
-type Draft = { id: string; title: string; instructions: string; published_at: string | null };
+type Draft = { id: string; title: string; instructions: string; published_at: string | null; replaces_task_id: string | null };
 
 function expectedFiles(input: unknown): ExpectedFile[] {
   if (!Array.isArray(input) || input.length < 1 || input.length > MAX_ASSESSMENT_FILES) {
@@ -39,60 +39,75 @@ async function verifyObject(taskId: string, file: DraftFile): Promise<boolean> {
 
 export async function prepareAssessmentCard(actor: AssessmentActor, body: Record<string, unknown>) {
   const id = assessmentUuid(body.taskId, "task draft");
-  const title = assessmentText(body.title, "a task title", 120);
-  const instructions = assessmentText(body.instructions, "task instructions", 8000);
-  const proposed = expectedFiles(body.files);
+  const resume = body.resume === true;
+  const revision = body.replacesTaskId ? assessmentUuid(body.replacesTaskId, "task to edit") : null;
+  const title = resume ? "" : assessmentText(body.title, "a task title", 120);
+  const instructions = resume ? "" : assessmentText(body.instructions, "task instructions", 8000);
+  const proposed = resume || (revision && Array.isArray(body.files) && !body.files.length) ? [] : expectedFiles(body.files);
   const draftState = await withUser(actor.id, actor.role, async (tx) => {
-    const [created] = await tx`
-      insert into assessment_task (id, title, instructions, created_by)
-      values (${id}, ${title}, ${instructions}, ${actor.id})
+    await tx`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    if (revision && !resume) {
+      const [editable] = await tx`
+        select id from assessment_task where id = ${revision} and published_at is not null
+          and archived_at is null and replaces_task_id is null and assessment_manages_task(created_by)`;
+      if (!editable) throw new AssessmentError("This published task is unavailable to edit.", 404);
+    }
+    const created = resume ? [] : await tx`
+      insert into assessment_task (id, title, instructions, created_by, replaces_task_id)
+      values (${id}, ${title}, ${instructions}, ${actor.id}, ${revision})
       on conflict do nothing returning id`;
     const [draft] = await tx<Draft[]>`
-      select id, title, instructions, published_at from assessment_task where id = ${id} and created_by = ${actor.id}`;
-    if (!draft || draft.title !== title || draft.instructions !== instructions) {
+      select id, title, instructions, published_at, replaces_task_id
+      from assessment_task where id = ${id} and created_by = ${actor.id}`;
+    if (!draft || (!resume && (draft.title !== title || draft.instructions !== instructions || draft.replaces_task_id !== revision))) {
       throw new AssessmentError("This draft has changed. Start a new draft and try again.", 409);
     }
-    if (created) {
+    if (draft.published_at) return { draft, files: [] };
+    if (created.length && proposed.length) {
       const files = proposed.map((file, position) => ({ ...file, task_id: id, position }));
       await tx`insert into assessment_attachment ${tx(files, "task_id", "position", "filename", "content_type", "size_bytes")}`;
     }
     const files = await tx<DraftFile[]>`
       select id, position, filename, content_type, size_bytes from assessment_attachment
        where task_id = ${id} order by position`;
-    if (files.length !== proposed.length || files.some((file, position) => {
+    if (!resume && (files.length !== proposed.length || files.some((file, position) => {
       const expected = proposed[position];
       return file.filename !== expected.filename || file.content_type !== expected.content_type || file.size_bytes !== expected.size_bytes;
-    })) {
+    }))) {
       throw new AssessmentError("The selected files differ from the files in this draft. Start a new draft.", 409);
     }
     return { draft, files };
   });
-  if (draftState.draft.published_at) return { published: true, uploads: [] };
+  if (draftState.draft.published_at) return { published: true, uploads: [], completed: [] };
   const uploads = [];
+  const completed = [];
   for (const file of draftState.files) {
     if (!await verifyObject(id, file)) {
       uploads.push({
         position: file.position,
         url: await assessmentUploadUrl(`${id}/${file.id}`),
-        contentType: file.content_type,
+        contentType: file.content_type, filename: file.filename, size: file.size_bytes,
       });
+    } else {
+      completed.push({ position: file.position, filename: file.filename });
     }
   }
-  return { published: false, uploads };
+  return { published: false, uploads, completed };
 }
 
 export async function publishAssessmentCard(actor: AssessmentActor, rawId: unknown) {
   const id = assessmentUuid(rawId, "task draft");
   const { draft, files } = await withUser(actor.id, actor.role, async (tx) => {
     const [draft] = await tx<Draft[]>`
-      select id, title, instructions, published_at from assessment_task where id = ${id} and created_by = ${actor.id}`;
+      select id, title, instructions, published_at, replaces_task_id
+      from assessment_task where id = ${id} and created_by = ${actor.id}`;
     const files = await tx<DraftFile[]>`
       select id, position, filename, size_bytes, content_type from assessment_attachment where task_id = ${id}`;
     return { draft, files };
   });
   if (!draft) throw new AssessmentError("This task draft is unavailable to you.", 404);
   if (draft.published_at) return;
-  if (!files.length) throw new AssessmentError("Attach a briefing file before publishing.");
+  if (!files.length && !draft.replaces_task_id) throw new AssessmentError("Attach a briefing file before publishing.");
   for (const file of files) {
     if (!await verifyObject(id, file)) {
       throw new AssessmentError(`Upload "${file.filename}" before publishing the task.`, 409);
@@ -104,6 +119,11 @@ export async function publishAssessmentCard(actor: AssessmentActor, rawId: unkno
     }
   }
   await withUser(actor.id, actor.role, async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    if (draft.replaces_task_id) {
+      await tx`select assessment_manage_published(${draft.replaces_task_id}, 'revise', ${id})`;
+      return;
+    }
     const [published] = await tx`
       update assessment_task set published_at = now() where id = ${id} and created_by = ${actor.id}
         and published_at is null returning id`;
@@ -114,12 +134,31 @@ export async function publishAssessmentCard(actor: AssessmentActor, rawId: unkno
   });
 }
 
+export async function archiveAssessmentCard(actor: AssessmentActor, rawId: unknown) {
+  const id = assessmentUuid(rawId, "task");
+  await withUser(actor.id, actor.role, (tx) => tx`select assessment_manage_published(${id}, 'archive')`);
+}
+
+export async function deleteAssessmentDraft(actor: AssessmentActor, rawId: unknown) {
+  const id = assessmentUuid(rawId, "draft");
+  await withUser(actor.id, actor.role, async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    const [draft] = await tx`
+      select id from assessment_task where id = ${id} and published_at is null and assessment_manages_task(created_by)`;
+    if (!draft) throw new AssessmentError("This unpublished draft is unavailable to you.", 404);
+    const files = await tx<{ id: string }[]>`select id from assessment_attachment where task_id = ${id}`;
+    await removeAssessmentFiles(files.map((file) => `${id}/${file.id}`));
+    await tx`select assessment_delete_unused_draft(${id})`;
+  });
+}
+
 export async function assessmentAttachment(actor: AssessmentActor, rawId: string) {
   const id = assessmentUuid(rawId, "attachment");
   const file = await withUser(actor.id, actor.role, async (tx) => {
     const [attachment] = await tx<{ task_id: string; filename: string }[]>`
-      select f.task_id, f.filename from assessment_attachment f join assessment_task t on t.id = f.task_id
-       where f.id = ${id} and t.published_at is not null`;
+      select coalesce(f.object_task_id, f.task_id) as task_id, f.filename
+      from assessment_attachment f join assessment_task t on t.id = f.task_id
+       where f.id = ${id} and t.published_at is not null and t.replaces_task_id is null`;
     return attachment;
   });
   if (!file) throw new AssessmentError("This attachment is unavailable to you. Refresh the assessment workspace.", 404);

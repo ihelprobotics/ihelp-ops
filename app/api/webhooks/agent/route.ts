@@ -65,11 +65,15 @@ export async function POST(req: Request) {
            input_tokens = ${input_tokens ?? null},
            output_tokens = ${output_tokens ?? null},
            finished_at = now()
-     where id = ${run_id}
+     where id = ${run_id} and (
+       status in ('queued','running') or (status = 'failure' and logs_url is null)
+     )
      returning id
   `;
 
   if (rows.length === 0) {
+    const [existing] = await sql`select status from agent_run where id = ${run_id}`;
+    if (existing) return NextResponse.json({ ok: true, status: existing.status });
     return NextResponse.json({ error: `No run with id ${run_id}.` }, { status: 404 });
   }
   return NextResponse.json({ ok: true, status: finalStatus });

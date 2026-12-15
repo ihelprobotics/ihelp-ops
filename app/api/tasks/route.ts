@@ -36,7 +36,9 @@ type Row = {
 };
 
 export async function GET() {
+  const started = performance.now();
   const session = await auth();
+  const authenticated = performance.now();
   if (!session?.user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
 
   let list: Repo[];
@@ -58,6 +60,7 @@ export async function GET() {
   // The read itself is shared and short-lived — see app/lib/work.ts. Without
   // that, this endpoint alone spends twenty-six GitHub requests per load.
   const perRepo = await Promise.all(list.map((r) => openWorkFor(r.full)));
+  const loadedWork = performance.now();
 
   // Evidence for every task on the board, in two queries rather than per repo.
   const names = perRepo.map((p) => p.repo);
@@ -75,6 +78,7 @@ export async function GET() {
     : [[], []];
 
   const committed = new Set(commits.map((c) => `${c.repo}#${c.issue_number}`));
+  const loadedEvidence = performance.now();
 
   const tasks: Row[] = perRepo.flatMap((p) =>
     p.issues.map((i: any): Row => ({
@@ -103,7 +107,9 @@ export async function GET() {
     // bare set of 10% bars would look identical for.
     events_recorded: events.length,
     tasks,
-  });
+  }, { headers: {
+    "Server-Timing": `auth;dur=${(authenticated - started).toFixed(1)}, github;dur=${(loadedWork - authenticated).toFixed(1)}, db;dur=${(loadedEvidence - loadedWork).toFixed(1)}`,
+  } });
 }
 
 /**

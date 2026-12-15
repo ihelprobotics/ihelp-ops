@@ -53,7 +53,7 @@ export default async function PlanPage() {
             Describe what you want built. An agent breaks it into tasks, you
             edit them, and each one you keep becomes an issue.
           </p>
-          <Nav current="plan" role={role} />
+          <Nav current="plan" role={role} email={session?.user?.email} />
         </div>
       </header>
 
@@ -94,7 +94,7 @@ export default async function PlanPage() {
         </div>
       )}
 
-      {allowed && linked && !error && <PlanForm repos={list} />}
+      {allowed && linked && session?.user?.id && !error && <PlanForm repos={list} accountId={session.user.id} />}
 
       <style dangerouslySetInnerHTML={{ __html: PLAN_CSS }} />
     </main>

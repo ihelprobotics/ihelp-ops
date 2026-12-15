@@ -12,6 +12,7 @@ import CandidateDirectory, { assessmentHref, candidateDirectory, candidateStage,
 import CandidateDetail from "./candidate-detail";
 import Invitations from "./invitations";
 import TaskLibrary from "./task-library";
+import SectionError from "./section-error";
 
 export const metadata = { title: "Manage assessments | iHelp Ops" };
 export const dynamic = "force-dynamic";
@@ -31,8 +32,9 @@ async function AssessmentSection({ actor, section, query }: {
   }
   if (section === "tasks") {
     if (query.create === "1") return <TaskLibrary tasks={[]} composing />;
-    const { tasks, owner } = await assessmentTaskLibrary(actor, query.task);
-    return <TaskLibrary tasks={tasks} owner={owner} selectedId={query.task} composing={false} />;
+    const library = await assessmentTaskLibrary(actor, query.task, query.draft);
+    const revision = query.edit === "1" && library.canEdit ? library.tasks.find((task) => task.id === query.task) : undefined;
+    return <TaskLibrary {...library} selectedId={query.task} revision={revision} composing={false} />;
   }
 
   const { candidates, detail } = await assessmentCandidateDirectory(actor, query.candidate);
@@ -40,7 +42,9 @@ async function AssessmentSection({ actor, section, query }: {
     const { listQuery } = candidateDirectory(candidates, section, query);
     const backHref = assessmentHref(listQuery);
     if (detail) {
+      const reviewers = await assessmentReviewers(actor);
       return <CandidateDetail key={detail.candidate.id} {...detail}
+        reviewers={reviewers}
         backHref={backHref} backLabel={section === "assignments" ? "Assignments" : "Candidates"} />;
     }
     return (
@@ -87,7 +91,7 @@ export default async function AssessmentManagementPage({ searchParams }: {
     <main className="wrap assessment staff-assessments">
       <header className="staff-site-header">
         <span className="staff-wordmark">iHelp Ops</span>
-        <Nav current="assessments" role={actor.role} />
+          <Nav current="assessments" role={actor.role} email={session.user.email} />
       </header>
       <div className="staff-title">
         <div>
@@ -104,7 +108,9 @@ export default async function AssessmentManagementPage({ searchParams }: {
       </nav>
 
       <Suspense key={assessmentHref(query)} fallback={<p role="status">Loading assessment section…</p>}>
-        <AssessmentSection actor={actor} section={section} query={query} />
+        <SectionError key={assessmentHref(query)}>
+          <AssessmentSection actor={actor} section={section} query={query} />
+        </SectionError>
       </Suspense>
       <style dangerouslySetInnerHTML={{ __html: STAFF_ASSESSMENT_CSS }} />
     </main>

@@ -26,7 +26,7 @@ const secret = randomBytes(32).toString("hex");
 const testKey = randomBytes(24).toString("hex");
 const subject = (name) => "assessment-google-" + email(name);
 const prefix = `assessment-${stamp}-%@example.com`;
-const taskIds = [randomUUID(), randomUUID(), randomUUID()];
+const taskIds = Array.from({ length: 7 }, () => randomUUID());
 const fixture = Buffer.from("%PDF-1.4\nAssessment briefing\n");
 const objects = new Map();
 const signedUploads = new Map();
@@ -44,6 +44,14 @@ const storage = createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Headers", "content-type, cache-control");
     if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
     const url = new URL(req.url, "http://localhost");
+    if (req.method === "DELETE" && url.pathname === "/storage/v1/object/assessment-materials") {
+      if (req.headers.apikey !== testKey) return json(res, 403, { error: "Invalid server key" });
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const { prefixes } = JSON.parse(Buffer.concat(chunks));
+      for (const key of prefixes) objects.delete(key);
+      return json(res, 200, []);
+    }
     const match = url.pathname.match(
       /^\/storage\/v1\/object\/(info|upload\/sign|authenticated)\/assessment-materials\/(.+)$/
     );
@@ -179,7 +187,8 @@ try {
   const port = await openPort();
   base = `http://127.0.0.1:${port}`;
   for (const [name, role] of [["lead", "lead"], ["otherlead", "lead"], ["cto", "cto"], ["member", "member"]]) {
-    await sql`insert into app_user (email, name, role) values (${email(name)}, ${name}, ${role})`;
+    await sql`insert into app_user (email, name, role, gh_login)
+      values (${email(name)}, ${name}, ${role}, ${name === "cto" ? login("cto") : null})`;
   }
   const next = fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url));
   const providerFixture = new URL("../db/assessment-provider-fixture.mjs", import.meta.url).href;
@@ -408,7 +417,9 @@ try {
   assert.equal((await fetch(base + "/", { headers: { cookie: liveCookie }, redirect: "manual" })).status, 200);
   const board = await fetch(base + "/api/tasks", { headers: { cookie: liveCookie } });
   assert.equal(board.status, 200);
-  assert.equal((await board.json()).tasks[0]?.title, "Standard dashboard task fixture");
+  const boardTasks = (await board.json()).tasks;
+  assert.equal(boardTasks[0]?.title, "Standard dashboard task fixture");
+  assert.ok(boardTasks.some((task) => task.title === "Issue on second page"));
   const ownHistory = await fetch(base + "/assessment", { headers: { cookie: liveCookie }, redirect: "manual" });
   assert.match(await ownHistory.text(), /Please add sources/);
   ok("changes can be requested and resubmitted, and only confirmation unlocks the same session");
@@ -438,6 +449,111 @@ try {
   assert.match(searched, new RegExp(email("roster-13")));
   assert.doesNotMatch(searched, new RegExp(email("roster-14")));
   ok("staff can search and page through a larger roster without opening every action form");
+
+  const corrected = { action: "invite", email: email("candidate-typo"), githubLogin: login("corr") };
+  await action("lead", corrected);
+  await action("lead", { ...corrected, email: email("candidate-duplicate") }, 409);
+  const [record] = await sql`select id from assessment_candidate where email = ${corrected.email}`;
+  const [reviewer] = await sql`select id from app_user where email = ${email("otherlead")}`;
+  await action("lead", { action: "reassignReviewer", candidateId: record.id, leadId: reviewer.id }, 403);
+  await action("cto", { action: "reassignReviewer", candidateId: record.id, leadId: reviewer.id });
+  await action("otherlead", { action: "correctEmail", candidateId: record.id, email: email("candidate-corrected") });
+  assert.equal((await googleSignIn("candidate-typo")).final.searchParams.get("error"), "AccessDenied");
+  await googleSignIn("candidate-corrected");
+  await action("otherlead", { action: "correctEmail", candidateId: record.id, email: email("candidate-another") }, 409);
+  await action("otherlead", { action: "close", candidateId: record.id, decision: "withdrawn", outcomeShared: true });
+  await action("otherlead", { action: "reopenInvitation", candidateId: record.id });
+  assert.equal((await request("/assessment", "candidate-corrected")).status, 200);
+  ok("reviewer reassignment is scoped, email corrections require an unbound identity, and eligible invitations can reopen");
+
+  const editableId = taskIds[3];
+  await publish("Editable briefing", editableId, "candidate-corrected");
+  const revision = { action: "prepareTask", taskId: taskIds[4], replacesTaskId: editableId,
+    title: "Revised briefing", instructions: "Read the revised instructions.", files: [] };
+  await action("otherlead", revision, 404);
+  await action("lead", revision);
+  await action("lead", { action: "publishTask", taskId: taskIds[4] });
+  await action("lead", { action: "publishTask", taskId: taskIds[4] });
+  const replacement = await action("lead", { ...revision, taskId: taskIds[6],
+    files: [{ name: "updated-brief.pdf", size: fixture.length }] });
+  const nextFile = replacement.uploads[0];
+  assert.equal((await fetch(nextFile.url, { method: "PUT", body: fixture,
+    headers: { "content-type": nextFile.contentType } })).status, 200);
+  await action("lead", { action: "publishTask", taskId: taskIds[6] });
+  const [revisedFile] = await sql`select id from assessment_attachment where task_id = ${editableId}`;
+  assert.equal((await request("/api/assessment/attachments/" + revisedFile.id, "candidate-corrected")).status, 200);
+  const revisedPage = await (await request("/assessment", "candidate-corrected")).text();
+  assert.match(revisedPage, /Revised briefing/);
+  assert.match(revisedPage, /updated-brief.pdf/);
+  await action("candidate-corrected", { action: "claim", taskId: editableId });
+  await action("lead", { ...revision, taskId: taskIds[5] });
+  await action("lead", { action: "publishTask", taskId: taskIds[5] }, 409);
+  await action("otherlead", { action: "archiveTask", taskId: editableId }, 404);
+  await action("lead", { action: "archiveTask", taskId: editableId });
+  assert.match(await (await request("/assessment", "candidate-corrected")).text(), /Revised briefing/);
+  await action("cto", { action: "reopenInvitation", candidateId: withdrawal.id });
+  await action(winner, { action: "claim", taskId: editableId }, 409);
+  await action("lead", { action: "deleteDraft", taskId: taskIds[5] });
+  await action("lead", { action: "deleteDraft", taskId: taskIds[2] });
+  const removedDrafts = await sql`select count(*)::int as n from assessment_task where id in (${taskIds[5]}, ${taskIds[2]})`;
+  assert.equal(removedDrafts[0].n, 0);
+  ok("unclaimed tasks can be revised, archiving preserves active work, and unused drafts can be deleted");
+
+  const adminSetup = { email: email("staff-added"), githubLogin: login("new-staff"), role: "lead" };
+  assert.equal((await request("/api/admin/people", "lead", adminSetup)).status, 403);
+  assert.equal((await request("/api/admin/people", "cto", adminSetup)).status, 201);
+  assert.equal((await request("/api/admin/people", "cto", { ...adminSetup, email: email("duplicate-staff") })).status, 409);
+  assert.match(await (await request("/admin?q=staff-added", "cto")).text(), /staff-added/);
+  ok("dashboard onboarding assigns access only for admins and detects GitHub username conflicts");
+
+  const staffMenu = (await (await request("/assessments", "cto")).text())
+    .match(/<details class="account-menu">([\s\S]*?)<\/details>/)?.[1];
+  assert.match(staffMenu ?? "", /Sign out/);
+  const signOutAction = staffMenu?.match(/name="(\$ACTION_ID_[^"]+)"/)?.[1];
+  assert.ok(signOutAction, "Sign out has a form action");
+  const signOutForm = new FormData();
+  signOutForm.set(signOutAction, "");
+  const signedOut = await fetch(base + "/assessments", {
+    method: "POST", redirect: "manual", body: signOutForm,
+    headers: { cookie: await cookie("cto"), origin: base },
+  });
+  assert.equal(signedOut.status, 303);
+  assert.equal(new URL(signedOut.headers.get("location"), base).pathname, "/login");
+  assert.ok(signedOut.headers.getSetCookie().some((value) => value.includes("Max-Age=0")));
+  ok("staff sign-out clears the local app session and returns to login");
+
+  const [member] = await sql`select id from app_user where email = ${email("member")}`;
+  const [leave] = await sql`insert into leave_request (user_id, kind, starts_on, ends_on, status)
+    values (${member.id}, 'planned', '2027-05-03', '2027-05-05', 'approved') returning id`;
+  assert.equal((await request("/api/leave/change", "member",
+    { action: "request", id: leave.id, starts: "2027-05-07", ends: "2027-05-09" })).status, 200);
+  const [change] = await sql`select id from leave_change_request where leave_id = ${leave.id}`;
+  assert.equal((await request("/api/leave/change", "member", { action: "approved", id: change.id })).status, 403);
+  assert.equal((await request("/api/leave/change", "cto", { action: "approved", id: change.id })).status, 200);
+  assert.equal((await request("/api/leave/change", "cto", { action: "approved", id: change.id })).status, 409);
+  const [changedLeave] = await sql`select starts_on::text from leave_request where id = ${leave.id}`;
+  assert.equal(changedLeave.starts_on, "2027-05-07");
+  ok("leave date changes require a second person and stale decisions are refused");
+
+  const proposal = { repo: "assessment-fixture/board", prompt: "", tasks: [
+    { id: randomUUID(), title: "Response lost fixture", body: "One issue only." },
+    { id: randomUUID(), title: "Retry fixture", body: "Keep this editable." },
+  ] };
+  const firstPlan = await (await request("/api/plan/open", "cto", proposal)).json();
+  assert.equal(firstPlan.failed, 2);
+  const retry = { ...proposal, tasks: [proposal.tasks[0], { ...proposal.tasks[1], title: "Corrected fixture" }] };
+  const recovered = await (await request("/api/plan/open", "cto", retry)).json();
+  assert.equal(recovered.opened, 2);
+  const repeated = await (await request("/api/plan/open", "cto", retry)).json();
+  assert.deepEqual(repeated.results, recovered.results);
+  const [ledger] = await sql`select count(*)::int as n from plan_issue_publication where state = 'created'`;
+  assert.equal(ledger.n, 2);
+  ok("plan publishing recovers a lost response and retries rejected issues without opening duplicates");
+
+  const dispatch = (n) => request("/api/agents/run", "cto", { repo: "assessment-fixture/board", issue: n, agent: "scribe" });
+  const runs = await Promise.all([dispatch(1), dispatch(1), dispatch(2), dispatch(3)]);
+  assert.deepEqual(runs.map((result) => result.status).sort(), [200, 200, 429, 429]);
+  ok("simultaneous agent dispatches enforce the run limit and reject repeats");
 } catch (error) {
   console.error(error);
   if (appOutput) console.error(appOutput);
@@ -452,10 +568,16 @@ try {
   await new Promise((resolve) => storage.close(resolve));
   try {
     await sql.begin(async (tx) => {
+      await tx`delete from leave_change_request where leave_id in (select id from leave_request where user_id in (select id from app_user where email like ${prefix}))`;
+      await tx`delete from leave_request where user_id in (select id from app_user where email like ${prefix})`;
+      await tx`delete from plan_issue_publication where requester_id in (select id from app_user where email like ${prefix})`;
+      await tx`delete from agent_run where requester_id in (select id from app_user where email like ${prefix})`;
+      await tx`delete from assessment_registration_change where candidate_id in (select id from assessment_candidate where email like ${prefix})`;
       await tx`delete from assessment_event where attempt_id in (select id from assessment_attempt where task_id in ${tx(taskIds)})`;
       await tx`delete from assessment_attempt where task_id in ${tx(taskIds)}`;
       await tx`delete from assessment_attachment where task_id in ${tx(taskIds)}`;
       await tx`delete from assessment_task where id in ${tx(taskIds)}`;
+      await tx`delete from role_change where subject_id in (select id from app_user where email like ${prefix})`;
       await tx`delete from assessment_candidate where email like ${prefix}`;
       await tx`delete from app_user where email like ${prefix}`;
     });

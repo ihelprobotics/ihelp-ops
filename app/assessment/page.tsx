@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { auth, signOut } from "@/auth";
+import { auth } from "@/auth";
+import AccountMenu from "@/app/ui/account-menu";
 import { assessmentCandidateActor } from "@/app/lib/assessment-actors";
 import { assessmentHistory, assessmentWorkspace } from "@/app/lib/assessment-data";
 import { ASSESSMENT_CSS } from "./assessment-css";
@@ -30,13 +31,14 @@ export default async function AssessmentPage() {
       <main className="wrap assessment">
         <header className="top"><div><h1>Internship confirmed</h1><p className="sub">{session.user.email}</p></div>
           <Link href="/">Open dashboard</Link>
+          <AccountMenu email={session.user.email} role={session.user.role} />
         </header>
         <AssessmentHistory entries={history} />
         <style dangerouslySetInnerHTML={{ __html: ASSESSMENT_CSS }} />
       </main>
     );
   }
-  const { cards, attempt, history } = await assessmentWorkspace(assessmentCandidateActor(session));
+  const { cards, attempt, history, reviewer } = await assessmentWorkspace(assessmentCandidateActor(session));
   const current = cards.find((card) => card.id === attempt?.task_id);
   const available = cards.filter((card) => card.id !== current?.id);
   const events = history.find((entry) => entry.id === attempt?.id)?.events;
@@ -49,10 +51,9 @@ export default async function AssessmentPage() {
     <main className="wrap assessment">
       <header className="top">
         <div><h1>Assessment workspace</h1><p className="sub">{session.user.email}</p></div>
-        <form className="signout" action={async () => { "use server"; await signOut({ redirectTo: "/login" }); }}>
-          <button type="submit">Sign out</button>
-        </form>
+        <AccountMenu email={session.user.email} role="assessment_candidate" />
       </header>
+      {reviewer?.email && <p className="sub">Your reviewer is <a href={`mailto:${reviewer.email}`}>{reviewer.name || reviewer.email}</a>.</p>}
 
       {incompleteAssessment && (
         <p className="notice" role="alert">
@@ -65,7 +66,9 @@ export default async function AssessmentPage() {
           <AssessmentTaskCard card={current}>
                 <div className="action-divider">
                   <p className="status">{STATUS[attempt.state]}</p>
-                  {submitted?.work_url && <p><a href={submitted.work_url} rel="noreferrer" target="_blank">Open your submitted work</a></p>}
+                  {submitted?.work_url && <p><a href={submitted.work_url} rel="noreferrer" target="_blank">Open your submitted work</a>
+                    {submitted.created_at && <> · Submitted <time dateTime={submitted.created_at}>{new Date(submitted.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</time></>}
+                  </p>}
                   {submitted?.note && <p className="description">{submitted.note}</p>}
                   {feedback?.note && (attempt.state === "changes_requested" || attempt.state === "submitted") && (
                     <p className="notice description">{feedback.note}</p>

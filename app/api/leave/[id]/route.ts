@@ -19,6 +19,16 @@ type Ctx = { params: Promise<{ id: string }> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+async function leaveChanged(id: string, viewer: { id: string; role: string }) {
+  const [current] = await withUser(viewer.id, viewer.role,
+    (tx) => tx<{ status: string }[]>`select status from leave_request where id = ${id}`);
+  return NextResponse.json({
+    status: current?.status,
+    error: current ? `This request is now ${current.status}. Refresh Leave to see the recorded decision.`
+      : "This request is no longer available. Refresh Leave to see the current list.",
+  }, { status: 409 });
+}
+
 export async function POST(req: Request, { params }: Ctx) {
   const session = await auth();
   if (!session?.user?.email) {
@@ -82,10 +92,11 @@ export async function POST(req: Request, { params }: Ctx) {
     // The policy allows this exact transition and no other: your own row, while
     // pending, becoming cancelled. Writing `status = 'approved'` here would be
     // refused by Postgres, not merely by the code above.
-    await withUser(me.id, me.role, (tx) => tx`
+    const [updated] = await withUser(me.id, me.role, (tx) => tx`
       update leave_request
          set status = 'cancelled', decided_by = ${me.id}, decided_at = now()
-       where id = ${id} and status = 'pending'`);
+       where id = ${id} and status = 'pending' returning status`);
+    if (!updated) return leaveChanged(id, me);
     return NextResponse.json({ status: "cancelled", message: `Withdrawn — ${request.starts_on} to ${request.ends_on} is free again.` });
   }
 
@@ -104,10 +115,11 @@ export async function POST(req: Request, { params }: Ctx) {
   }
 
   const status = action === "approve" ? "approved" : "rejected";
-  await withUser(me.id, me.role, (tx) => tx`
+  const [updated] = await withUser(me.id, me.role, (tx) => tx`
     update leave_request
        set status = ${status}, decided_by = ${me.id}, decided_at = now(), decision_note = ${note}
-     where id = ${id} and status = 'pending'`);
+     where id = ${id} and status = 'pending' returning status`);
+  if (!updated) return leaveChanged(id, me);
 
   return NextResponse.json({
     status,

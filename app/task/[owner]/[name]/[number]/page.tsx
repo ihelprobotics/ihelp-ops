@@ -19,6 +19,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
+import AccountMenu from "@/app/ui/account-menu";
 import { loadTask } from "@/app/lib/task";
 import { repoFromPath } from "@/app/lib/repos";
 import { assignsOthers } from "@/app/lib/assign";
@@ -30,6 +31,7 @@ import Evidence from "./evidence";
 import Chat from "./chat";
 import { withUser } from "@/lib/db";
 import { CHAT_AGENTS } from "@/app/lib/agents";
+import { loadChatPage, type ChatPage } from "@/app/lib/chat-page";
 
 export const dynamic = "force-dynamic";
 
@@ -85,24 +87,19 @@ export default async function TaskPage({
   // The stored conversation, read as this person so the chat policies apply.
   // A failure here must not take the task page down — the chat simply starts
   // empty and the reason is on the server log, not in the reader's way.
-  let chatHistory: { agent: string; messages: any[] } = { agent: CHAT_AGENTS[0], messages: [] };
-  if (session?.user?.id && repo) {
+  let chatHistory: ChatPage = { agent: CHAT_AGENTS[0], messages: [] };
+  let chatError = "";
+  if (session?.user?.id && repo && task) {
+    const viewer = { id: session.user.id, role: session.user.role ?? "member" };
     try {
-      chatHistory = await withUser(session.user.id, session.user.role ?? "member", async (tx) => {
-        const [t] = await tx<any[]>`
-          select id, agent from chat_thread
-           where user_id = ${session.user.id} and repo = ${repo} and issue_number = ${n}
-           order by created_at desc limit 1`;
-        if (!t) return { agent: CHAT_AGENTS[0], messages: [] };
-        const rows = await tx<any[]>`
-          select role, content, cost_usd from chat_message
-           where thread_id = ${t.id} order by created_at, id limit 100`;
-        return {
-          agent: t.agent,
-          messages: rows.map((r) => ({ role: r.role, content: r.content, cost: r.cost_usd ? Number(r.cost_usd) : undefined })),
-        };
-      });
-    } catch { /* start empty */ }
+      const [thread] = await withUser(viewer.id, viewer.role, (tx) => tx<{ agent: string }[]>`
+        select agent from chat_thread where user_id = ${viewer.id} and repo = ${repo} and issue_number = ${n}
+        order by created_at desc limit 1`);
+      if (thread) chatHistory = await loadChatPage(viewer, repo, n, thread.agent);
+    } catch (cause) {
+      console.error("Could not read the task conversation", cause);
+      chatError = "Your conversation could not be loaded. Reload the task to try again.";
+    }
   }
 
   return (
@@ -119,12 +116,31 @@ export default async function TaskPage({
             <span>{task.stage}</span>
           </div>
         )}
+        <AccountMenu email={session?.user?.email} role={session?.user?.role ?? ""} />
       </header>
 
       {error && <div className="error">{error}</div>}
 
       {task && (
         <>
+          <section className="card" aria-label="Next action">
+            <h2>Next action</h2>
+            {task.issue.state === "closed" || task.pr?.state === "merged" ? (
+              <p>This task is closed or its pull request is merged.</p>
+            ) : !task.issue.assignee ? <p>Take or assign this task to establish an owner.</p>
+              : task.pr?.state === "open" ? (
+                <p>{task.pr.checksError || (task.pr.humanApproved
+                  ? "Check merge readiness and resolve any remaining GitHub checks."
+                  : "A reviewer needs to approve the pull request. Check GitHub for review and CI status.")}</p>
+              ) : task.branches.length
+                ? <p>@{task.issue.assignee} can open a pull request when the branch is ready.</p>
+                : <p>@{task.issue.assignee} can start a task branch.</p>}
+            <a href={task.issue.url}>GitHub issue</a>{" "}
+            {task.pr?.state === "open" && <>
+              <a href={`${task.issue.url.replace(/\/issues\/\d+$/, "")}/pull/${task.pr.number}`}>Pull request</a>{" "}
+              <a href={`${task.issue.url.replace(/\/issues\/\d+$/, "")}/pull/${task.pr.number}/checks`}>Checks</a>
+            </>}
+          </section>
           <div className="bar" style={{ marginTop: 16 }}><i style={{ width: `${task.progress}%` }} /></div>
           <div className="labels">
             <span className="label">{task.issue.state}</span>
@@ -179,6 +195,7 @@ export default async function TaskPage({
           <section>
             <h2>Ask an agent</h2>
             <div className="card">
+              {chatError && <p role="alert">{chatError}</p>}
               <Chat
                 owner={p.owner}
                 name={p.name}

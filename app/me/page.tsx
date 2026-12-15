@@ -38,14 +38,14 @@ export default async function MePage() {
     }
   }
 
-  if (view) return <Person view={view} self role={role} />;
+  if (view) return <Person view={view} self role={role} email={session?.user?.email} />;
 
   return (
     <main className="wrap">
       <header className="top">
         <div>
           <h1>Me</h1>
-          <Nav current="me" role={role} />
+          <Nav current="me" role={role} email={session?.user?.email} />
         </div>
       </header>
       <div className="error">{error}</div>

@@ -62,10 +62,12 @@ function CandidateDecision({ candidate }: { candidate: AssessmentCandidate }) {
   );
 }
 
-export default function CandidateDetail({ candidate, task, releasedHistory, backHref, backLabel }: {
+export default function CandidateDetail({ candidate, task, history, changes, reviewers, backHref, backLabel }: {
   candidate: AssessmentCandidate;
   task?: AssessmentCard;
-  releasedHistory: AssessmentHistoryEntry[];
+  history: AssessmentHistoryEntry[];
+  changes: { id: string; operation: string; created_at: string; actor: string | null }[];
+  reviewers: { id: string; label: string }[];
   backHref: string;
   backLabel: string;
 }) {
@@ -106,17 +108,42 @@ export default function CandidateDetail({ candidate, task, releasedHistory, back
               </details>
             )}
           </section>
-          {releasedHistory.length > 0 && (
+          {history.length > 0 && (
             <div className="staff-panel staff-inner staff-disclosure">
-              <AssessmentHistory entries={releasedHistory} />
+              <AssessmentHistory entries={history} />
             </div>
           )}
+          {!!changes.length && <section className="staff-panel staff-inner">
+            <h3>Invitation changes</h3>
+            <ul>{changes.map((change) => (
+              <li key={change.id}>
+                {{ email: "Email corrected", reviewer: "Reviewer reassigned", reopened: "Invitation reopened" }[change.operation]}
+                {change.actor && ` by ${change.actor}`} · <time dateTime={change.created_at}>{new Date(change.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</time>
+              </li>
+            ))}</ul>
+          </section>}
         </div>
         <aside className="staff-stack" aria-label="Candidate actions">
           <section className="staff-panel staff-inner staff-decision"><CandidateDecision candidate={candidate} /></section>
           {open && (
             <section className="staff-panel staff-inner" aria-label="Other actions">
               <h3>Other actions</h3>
+              {candidate.email_editable && <details className="staff-disclosure">
+                <summary>Correct Google email</summary>
+                <AssessmentAction action="correctEmail" values={{ candidateId: id }} secondary
+                  label="Save email" success="Invitation email corrected.">
+                  <label>Google email<input name="email" type="email" defaultValue={email} maxLength={254} required /></label>
+                </AssessmentAction>
+              </details>}
+              {!!reviewers.length && <details className="staff-disclosure">
+                <summary>Reassign reviewer</summary>
+                <AssessmentAction action="reassignReviewer" values={{ candidateId: id }} secondary
+                  label="Save reviewer" success="Reviewer reassigned.">
+                  <label>Assigned reviewer<select name="leadId" defaultValue={candidate.lead_id} required>
+                    {reviewers.map((reviewer) => <option key={reviewer.id} value={reviewer.id}>{reviewer.label}</option>)}
+                  </select></label>
+                </AssessmentAction>
+              </details>}
               <details className="staff-disclosure">
                 <summary>Edit GitHub username</summary>
                 <AssessmentAction action="updateGitHub" values={{ candidateId: id }} secondary
@@ -127,9 +154,9 @@ export default function CandidateDetail({ candidate, task, releasedHistory, back
               {attempt && state !== "approved" && (
                 <details className="staff-disclosure staff-divider">
                   <summary>Release task</summary>
-                  <p className="staff-muted">Use this if the candidate has given up the task. It returns to the available list, and its history stays on record.</p>
+                  <p className="staff-muted">Use this if the candidate has given up the task. Non-archived tasks return to the available list.</p>
                   <AssessmentAction action="release" values={{ attemptId: attempt }} secondary
-                    label="Release task" success="Task returned to the available list." />
+                    label="Release task" success="Task claim released." />
                 </details>
               )}
               <details className="staff-disclosure staff-divider">
@@ -147,6 +174,12 @@ export default function CandidateDetail({ candidate, task, releasedHistory, back
                   <label className="check"><input name="outcomeShared" type="checkbox" required /><span>I shared the outcome and feedback with the candidate.</span></label>
                 </AssessmentAction>
               </details>
+            </section>
+          )}
+          {(candidate.state === "declined" || candidate.state === "withdrawn") && state !== "approved" && (
+            <section className="staff-panel staff-inner">
+              <AssessmentAction action="reopenInvitation" values={{ candidateId: id }} secondary
+                label="Reopen invitation" success="Invitation reopened." />
             </section>
           )}
         </aside>

@@ -117,6 +117,22 @@ export const BASE_CSS = `
   }
   .nav a:hover { color: var(--ink); text-decoration: none; }
   .nav a.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+  .nav-with-account { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+  .nav-with-account .nav { max-width: 100%; }
+  .account-menu { position: relative; flex: none; font-size: 13px; }
+  .account-menu summary { cursor: pointer; padding: 8px 10px; min-height: 36px; }
+  .account-content { position: absolute; inset-inline-end: 0; z-index: 5; width: max-content; max-width: min(260px, 85vw);
+    padding: 12px; display: grid; gap: 6px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface); color: var(--ink); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+  .account-content span { color: var(--ink-2); }
+  .account-content form { margin-top: 4px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  @media (max-width: 600px) {
+    .nav-with-account { align-items: flex-start; flex-direction: column; }
+    .account-menu summary { min-height: 44px; }
+    .account-content { position: static; }
+    .top { flex-wrap: wrap; }
+  }
 
   /* ---- grouped list cards ------------------------------------------ */
   .card {
