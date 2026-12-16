@@ -149,6 +149,12 @@ try {
          Number((await tx`select days from leave_taken where user_id = ${member} and year = ${YEAR}`)[0]?.days ?? 0),
          daysOf({ starts_on: TODAY, ends_on: IN_A_WEEK }));
 
+      await tx`insert into leave_request (user_id, kind, starts_on, ends_on, status)
+               values (${cto}, 'planned', '2027-12-31', '2028-01-02', 'approved')`;
+      const split = await tx`select year, days from leave_taken where user_id = ${cto} order by year`;
+      is("leave crossing New Year is charged to each year", JSON.stringify(split.map(({ year, days }) => [year, Number(days)])),
+         JSON.stringify([[2027, 1], [2028, 2]]));
+
       // A rejected request frees its dates again — the clash query behind
       // /api/leave only looks at pending and approved.
       await tx`insert into leave_request (user_id, kind, starts_on, ends_on, status)

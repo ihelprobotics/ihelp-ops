@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BASE_CSS } from "@/app/ui/base-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import { isAdmin } from "@/app/lib/roles";
 
 /* Agent grid. Tier decides who may dispatch what — the same rule the API
@@ -34,17 +34,52 @@ export default function Dashboard() {
   const [taking, setTaking] = useState("");
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
+  const [filters, setFilters] = useState({ q: "", view: "" });
+  const [attention, setAttention] = useState<{
+    leave: number; submissions: number; confirmations: number;
+    reviews: { url: string; title: string; label: string }[] | null;
+  }>();
+  const [attentionError, setAttentionError] = useState(false);
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    function readFilters() {
+      const params = new URLSearchParams(window.location.search);
+      setFilters({ q: params.get("q") ?? "", view: params.get("view") ?? "" });
+    }
+    readFilters();
+    window.addEventListener("popstate", readFilters);
+    fetch("/api/auth/session", { signal: AbortSignal.timeout(12_000) })
+      .then((response) => response.json())
+      .then((session) => setMe(session?.user ?? null)).catch(() => {});
+    load();
+    loadAttention();
+    return () => window.removeEventListener("popstate", readFilters);
+  }, []);
+
+  async function loadAttention() {
+    setAttentionError(false);
+    try {
+      const response = await fetch("/api/attention", { signal: AbortSignal.timeout(12_000) });
+      if (!response.ok) throw new Error();
+      setAttention(await response.json());
+    } catch {
+      setAttentionError(true);
+    }
+  }
+
+  function filter(key: "q" | "view", value: string) {
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+    window.history.replaceState(null, "", url);
+    setFilters((current) => ({ ...current, [key]: value }));
+  }
 
   async function load() {
     setLoading(true);
     setErr("");
     try {
-      const s = await fetch("/api/auth/session").then((r) => r.json());
-      setMe(s?.user ?? null);
-
-      const res = await fetch("/api/tasks");
+      const res = await fetch("/api/tasks", { signal: AbortSignal.timeout(25_000) });
       // The middleware sends an unauthenticated request to /login, so a session
       // that expired while this tab was open answers with an HTML page, not
       // JSON. Calling .json() on it throws "Unexpected token '<'" — an error
@@ -99,11 +134,12 @@ export default function Dashboard() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ agent, repo: picked.repo, issue: picked.number }),
-    });
-    const data = await res.json();
+      signal: AbortSignal.timeout(20_000),
+    }).catch(() => null);
+    const data = await res?.json().catch(() => null);
 
-    if (!res.ok) {
-      setErr(data.error);
+    if (!res?.ok || !data) {
+      setErr(data?.error ?? "The dispatch could not be confirmed. Check My recent runs before trying again.");
       setRuns((r) => { const n = { ...r }; delete n[key]; return n; });
       return;
     }
@@ -116,31 +152,50 @@ export default function Dashboard() {
   const signedIn = !!me;
   const rank = signedIn ? TIER_RANK[me.tier as keyof typeof TIER_RANK] ?? 1 : 0;
   const isLead = signedIn && (me.role === "cto" || me.role === "founder");
+  const search = filters.q.trim().toLowerCase();
+  const own = tasks.filter((task) => me?.login && task.assignee?.toLowerCase() === me.login.toLowerCase());
+  const visible = tasks.filter((task) =>
+    (!search || `${task.repo} #${task.number} ${task.title}`.toLowerCase().includes(search)) &&
+    (filters.view === "mine" ? own.includes(task) : filters.view === "unassigned" ? !task.assignee
+      : filters.view === "review" ? task.progress >= 60 && task.progress < 90 : true));
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>iHelp Ops</h1>
-          <p className="sub">
-            {repos.length === 0
+    <main className="wrap portal-page">
+      <PortalHeader current="board" role={me?.role ?? ""} email={me?.email} title="Board"
+        description={repos.length === 0
               ? "—"
               : repos.length === 1
               ? repos[0].repo
-              : `${repos.length} repositories · ${tasks.length} open`}
-          </p>
-          <Nav current="board" role={me?.role ?? ""} />
-        </div>
-        {me && (
-          <div className="who">
-            <b>{me.name}</b>
-            <span>
-              {me.login ? `@${me.login}` : <em className="warn">GitHub not linked</em>}
-              {me.pod ? ` · ${me.pod}` : ""}
-            </span>
-          </div>
-        )}
-      </header>
+              : `${repos.length} repositories · ${tasks.length} open`} />
+
+      {me && <section aria-label="Needs my attention" className="card">
+        <h2>Needs my attention</h2>
+        <button type="button" onClick={() => filter("view", "mine")}>{own.length} assigned tasks</button>{" "}
+        <Link href="/leave">{attention ? `${attention.leave} leave decisions` : "Leave and decisions"}</Link>{" "}
+        {["lead", "cto", "founder"].includes(me.role) && <>
+          <Link href="/assessments?filter=submitted">{attention ? `${attention.submissions} assessment reviews` : "Assessment reviews"}</Link>{" "}
+          <Link href="/assessments?filter=approved">{attention ? `${attention.confirmations} internship confirmations` : "Internship confirmations"}</Link>
+        </>}
+        {me.login && attention?.reviews && <details className="attention-reviews">
+          <summary>{attention.reviews.length} GitHub reviews requested</summary>
+          {attention.reviews.length ? <ul>{attention.reviews.map((review) => <li key={review.url}>
+            <a href={review.url}>{review.title || review.label} <small>{review.label}</small></a>
+          </li>)}</ul> : <p>No open review requests in the portal’s repositories.</p>}
+        </details>}
+        {(attentionError || attention?.reviews === null) && <p role="status">
+          {attentionError ? "Pending actions could not be loaded." : "GitHub review requests could not be loaded."}{" "}
+          <button type="button" className="flat" onClick={loadAttention}>Retry pending actions</button>
+        </p>}
+      </section>}
+      <div className="row" role="search">
+        <label>Find a task <input type="search" value={filters.q} onChange={(e) => filter("q", e.target.value)} /></label>
+        <label>Show <select value={filters.view} onChange={(e) => filter("view", e.target.value)}>
+          <option value="">All open tasks</option><option value="mine">My tasks</option>
+          <option value="unassigned">Unassigned</option><option value="review">Needs review</option>
+        </select></label>
+      </div>
+      {err && <button type="button" onClick={load}>Retry board</button>}
+      {!loading && tasks.length > 0 && visible.length === 0 && <p role="status">No tasks match these filters.</p>}
 
       {!me?.login && me && (
         <div className="notice">
@@ -192,8 +247,8 @@ export default function Dashboard() {
             with "nothing open here" under eleven of them buries the two tasks
             that matter — the empty ones are one quiet line at the bottom, which
             is still an honest account of what was read. */}
-        {repos.filter((r) => !r.error && tasks.some((t) => t.repo === r.repo)).map((r) => {
-          const mine = tasks.filter((t) => t.repo === r.repo);
+        {repos.filter((r) => !r.error && visible.some((t) => t.repo === r.repo)).map((r) => {
+          const mine = visible.filter((t) => t.repo === r.repo);
           return (
             <div key={r.repo}>
               {repos.length > 1 && (
@@ -353,7 +408,7 @@ export default function Dashboard() {
         .meta { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
 
         .take {
-          flex: none; background: var(--accent); color: #fff; border: 0;
+          flex: none; background: var(--accent-solid); color: var(--on-solid); border: 0;
           border-radius: 100px; padding: 7px 14px; min-height: 34px;
           font-size: 13px; font-weight: 600; cursor: pointer;
           transition: background .15s ease, transform .1s ease;

@@ -44,6 +44,10 @@ type GhOptions = Omit<RequestInit, "headers"> & {
  */
 const GH_TIMEOUT_MS = 10_000;
 
+export class GitHubResponseError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 /**
  * How many requests this instance has sent to GitHub since it started.
  *
@@ -75,7 +79,7 @@ function explain(status: number): string {
  * one is that every failure names the token or the repository rather than the
  * property that happened to be undefined.
  */
-export async function ghFetch(path: string, opts: GhOptions = {}): Promise<{ status: number; body: any }> {
+export async function ghFetch(path: string, opts: GhOptions = {}): Promise<{ status: number; body: any; link: string | null }> {
   const { allow = [], headers, ...init } = opts;
 
   const token = process.env.GH_DISPATCH_TOKEN;
@@ -120,23 +124,46 @@ export async function ghFetch(path: string, opts: GhOptions = {}): Promise<{ sta
     if ((res.status === 403 || res.status === 429) && remaining === "0") {
       const when = reset ? new Date(Number(reset) * 1000) : null;
       const mins = when ? Math.max(1, Math.ceil((when.getTime() - Date.now()) / 60000)) : null;
-      throw new Error(
-        `GitHub's hourly request limit is spent, so nothing can be read until it resets${mins ? ` in about ${mins} minute${mins === 1 ? "" : "s"}` : ""}. This is not a permissions problem and nothing is broken — the platform is reading more than the limit allows.`
+      throw new GitHubResponseError(
+        `GitHub's hourly request limit is spent, so nothing can be read until it resets${mins ? ` in about ${mins} minute${mins === 1 ? "" : "s"}` : ""}.`,
+        res.status,
       );
     }
     const detail = (await res.text()).slice(0, 400);
-    throw new Error(`GitHub returned ${res.status} for ${path}. ${explain(res.status)} ${detail}`.replace(/\s+/g, " ").trim());
+    throw new GitHubResponseError(`GitHub returned ${res.status} for ${path}. ${explain(res.status)} ${detail}`.replace(/\s+/g, " ").trim(), res.status);
   }
 
   // 204 has no body; a body that is not JSON would otherwise throw something
   // about a token at position 0, which describes a parser rather than a cause.
-  if (res.status === 204) return { status: res.status, body: null };
+  const link = res.headers.get("link");
+  if (res.status === 204) return { status: res.status, body: null, link };
   const text = await res.text();
   try {
-    return { status: res.status, body: text ? JSON.parse(text) : null };
+    return { status: res.status, body: text ? JSON.parse(text) : null, link };
   } catch {
     throw new Error(`GitHub returned ${res.status} for ${path} with a body that is not JSON: ${text.slice(0, 200)}`);
   }
+}
+
+export async function ghList(path: string, what: string, opts: GhOptions = {}, selectRows = expectList): Promise<any[]> {
+  const rows: any[] = [];
+  const visited = new Set<string>();
+  let next: string | undefined = path;
+  while (next) {
+    if (visited.has(next)) throw new Error(`GitHub repeated a page while listing ${what}. Try again.`);
+    visited.add(next);
+    const page = await ghFetch(next, opts);
+    if (page.status === 404 && opts.allow?.includes(404)) return rows;
+    rows.push(...selectRows(page.body, what));
+    const link = page.link?.match(/<([^>]+)>\s*;\s*rel="next"/);
+    next = undefined;
+    if (link) {
+      const url = new URL(link[1]);
+      if (url.origin !== "https://api.github.com") throw new Error(`GitHub returned an unexpected page URL for ${what}.`);
+      next = url.pathname + url.search;
+    }
+  }
+  return rows;
 }
 
 /**
@@ -306,6 +333,14 @@ export async function branchState(repo: string, branch: string) {
     humanApproved: reviews.some((r: any) => r.state === "APPROVED"),
     mergeable: pr.mergeable_state ?? "unknown",
     checksError,
+    failedChecks: runs
+      .filter((run) => ["failure", "action_required", "cancelled", "timed_out", "startup_failure", "stale"].includes(run.conclusion))
+      .map((run) => ({
+        id: Number(run.id),
+        name: String(run.name),
+        conclusion: String(run.conclusion),
+        url: typeof run.details_url === "string" && run.details_url.startsWith("https://") ? run.details_url : null,
+      })),
   };
 }
 
@@ -375,18 +410,18 @@ export async function openTask(opts: {
   });
 
   if (status === 410 || status === 404) {
-    throw new Error(
-      `${repo} has issues turned off, so a task cannot be opened there. Enable Issues in the repository settings, or pick a different repository.`
+    throw new GitHubResponseError(
+      `${repo} has issues turned off, so a task cannot be opened there. Enable Issues in the repository settings, or pick a different repository.`, status,
     );
   }
   if (status === 403) {
-    throw new Error(
-      `GH_DISPATCH_TOKEN cannot open issues in ${repo}. A classic token needs \`repo\`; a fine-grained one needs Issues: write.`
+    throw new GitHubResponseError(
+      `GH_DISPATCH_TOKEN cannot open issues in ${repo}. A classic token needs \`repo\`; a fine-grained one needs Issues: write.`, status,
     );
   }
   if (status === 422) {
     const why = issue?.errors?.map((e: any) => e.message ?? e.field).filter(Boolean).join("; ");
-    throw new Error(`GitHub refused the issue${why ? `: ${why}` : "."}`);
+    throw new GitHubResponseError(`GitHub refused the issue${why ? `: ${why}` : "."}`, status);
   }
   if (typeof issue?.number !== "number") {
     throw new Error(

@@ -49,6 +49,7 @@ export async function recordGoogleSignIn(email: string, subject: string, name: s
   const records = identity.access === "assessment" ? await sql`
     update assessment_candidate set google_identity_sub = ${subject}
      where id = ${identity.id} and state = 'invited'
+       and email = ${identity.email}
        and (google_identity_sub is null or google_identity_sub = ${subject})
      returning id` : await sql`
     update app_user set google_identity_sub = ${subject}, name = coalesce(${name}, name), last_seen_at = now()

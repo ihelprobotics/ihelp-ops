@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { auth, signOut } from "@/auth";
+import { auth } from "@/auth";
+import PortalHeader from "@/app/ui/portal-header";
 import { assessmentCandidateActor } from "@/app/lib/assessment-actors";
 import { assessmentHistory, assessmentWorkspace } from "@/app/lib/assessment-data";
 import { ASSESSMENT_CSS } from "./assessment-css";
@@ -19,6 +20,14 @@ const STATUS = {
   released: "Released",
 };
 
+const NEXT_STEP = {
+  claimed: "Read the briefing and submit a link to your work when it is ready.",
+  submitted: "Your reviewer has your submission. Check back here for feedback or a decision.",
+  changes_requested: "Read the reviewer’s feedback, make the changes, and resubmit your work.",
+  approved: "Your assessment passed. Wait for your reviewer to confirm the internship.",
+  released: "Choose another task when one is available.",
+};
+
 export default async function AssessmentPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
@@ -28,18 +37,18 @@ export default async function AssessmentPage() {
     if (!history.length) redirect("/");
     return (
       <main className="wrap assessment">
-        <header className="top"><div><h1>Internship confirmed</h1><p className="sub">{session.user.email}</p></div>
-          <Link href="/">Open dashboard</Link>
-        </header>
+        <PortalHeader email={session.user.email} role={session.user.role ?? ""} title="Internship confirmed"
+          actions={<Link className="portal-back" href="/">Open dashboard →</Link>} />
         <AssessmentHistory entries={history} />
         <style dangerouslySetInnerHTML={{ __html: ASSESSMENT_CSS }} />
       </main>
     );
   }
-  const { cards, attempt, history } = await assessmentWorkspace(assessmentCandidateActor(session));
+  const { cards, attempt, history, reviewer } = await assessmentWorkspace(assessmentCandidateActor(session));
   const current = cards.find((card) => card.id === attempt?.task_id);
   const available = cards.filter((card) => card.id !== current?.id);
-  const events = history.find((entry) => entry.id === attempt?.id)?.events;
+  const currentHistory = history.find((entry) => entry.id === attempt?.id);
+  const events = currentHistory?.events;
   const incompleteAssessment = attempt && (!current || !events?.length);
   const submitted = events?.find((event) => event.kind === "submitted");
   const feedback = events?.find((event) => event.kind === "changes_requested");
@@ -47,12 +56,14 @@ export default async function AssessmentPage() {
 
   return (
     <main className="wrap assessment">
-      <header className="top">
-        <div><h1>Assessment workspace</h1><p className="sub">{session.user.email}</p></div>
-        <form className="signout" action={async () => { "use server"; await signOut({ redirectTo: "/login" }); }}>
-          <button type="submit">Sign out</button>
-        </form>
-      </header>
+      <PortalHeader email={session.user.email} role="assessment_candidate" title="Assessment workspace" />
+      {!incompleteAssessment && <section className="candidate-next" aria-labelledby="candidate-next-heading">
+        <h2 id="candidate-next-heading">Your next step</h2>
+        <p>{attempt ? NEXT_STEP[attempt.state] : available.length
+          ? "Choose an available task below and claim it to get started."
+          : "Ask your reviewer when new tasks will be available."}</p>
+        {reviewer?.email && <a href={`mailto:${reviewer.email}`}>Contact {reviewer.name || reviewer.email}</a>}
+      </section>}
 
       {incompleteAssessment && (
         <p className="notice" role="alert">
@@ -62,10 +73,15 @@ export default async function AssessmentPage() {
       {attempt && current && !incompleteAssessment && (
         <section aria-label="Your assessment">
           <h2>Your assessment</h2>
+          {currentHistory?.originalBriefing && <p className="notice" role="status">
+            Staff updated the task briefing. Your original briefing is saved in <a href="#assessment-history">Assessment history</a>.
+          </p>}
           <AssessmentTaskCard card={current}>
                 <div className="action-divider">
                   <p className="status">{STATUS[attempt.state]}</p>
-                  {submitted?.work_url && <p><a href={submitted.work_url} rel="noreferrer" target="_blank">Open your submitted work</a></p>}
+                  {submitted?.work_url && <p><a href={submitted.work_url} rel="noreferrer" target="_blank">Open your submitted work</a>
+                    {submitted.created_at && <> · Submitted <time dateTime={submitted.created_at}>{new Date(submitted.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</time></>}
+                  </p>}
                   {submitted?.note && <p className="description">{submitted.note}</p>}
                   {feedback?.note && (attempt.state === "changes_requested" || attempt.state === "submitted") && (
                     <p className="notice description">{feedback.note}</p>
@@ -99,7 +115,7 @@ export default async function AssessmentPage() {
           </div>
         </section>
       )}
-      <AssessmentHistory entries={history} />
+      <div id="assessment-history"><AssessmentHistory entries={history} /></div>
       <style dangerouslySetInnerHTML={{ __html: ASSESSMENT_CSS }} />
     </main>
   );

@@ -139,14 +139,13 @@ export async function history(threadId: string, tx: any): Promise<ChatMessage[]>
 
 /** Find this person's thread for this agent and task, or start one. */
 export async function threadFor(tx: any, userId: string, repo: string, issue: number, agent: string) {
-  const [existing] = await tx`
-    select id from chat_thread
-     where user_id = ${userId} and repo = ${repo} and issue_number = ${issue} and agent = ${agent}`;
-  if (existing) return existing.id as string;
-
-  const [made] = await tx`
+  await tx`
     insert into chat_thread (user_id, repo, issue_number, agent)
     values (${userId}, ${repo}, ${issue}, ${agent})
-    returning id`;
-  return made.id as string;
+    on conflict (user_id, repo, issue_number, agent) do nothing`;
+  const [thread] = await tx`
+    select id, archived_at from chat_thread
+    where user_id = ${userId} and repo = ${repo} and issue_number = ${issue} and agent = ${agent}
+    for share`;
+  return thread as { id: string; archived_at: string | null };
 }

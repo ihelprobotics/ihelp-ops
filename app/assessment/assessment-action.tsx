@@ -8,6 +8,7 @@ export async function postAssessment<T = { ok: true }>(request: Record<string, u
   try {
     response = await fetch("/api/assessment", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
+      signal: AbortSignal.timeout(30_000),
     });
   } catch {
     throw new Error("Could not reach the assessment workspace. Check your connection and try again.");

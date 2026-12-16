@@ -27,7 +27,8 @@ export type Analytics = {
   /** Zero means the webhook has never delivered. Not a quiet fortnight. */
   eventsRecorded: number;
   cycle: { n: number; median: number | null; slowest: number | null };
-  review: { approved: number; waiting: number; median: number | null };
+  review: { approved: number; waiting: number; median: number | null;
+    waitingTasks: { repo: string; task_number: number; opened_at: string }[] };
   rework: { merged: number; reworked: number };
   claimed: {
     open: number;
@@ -44,8 +45,8 @@ export type Analytics = {
   spend: { total: number; runs: number };
 };
 
-export async function loadAnalytics(list: string[]): Promise<Analytics> {
-  const [events, cycle, review, rework, people, costByAgent, costByPerson, spend, activity] =
+export async function loadAnalytics(list: string[], since: string | null = null): Promise<Analytics> {
+  const [events, cycle, review, waitingTasks, rework, people, costByAgent, costByPerson, spend, activity] =
     await Promise.all([
       sql<{ n: number }[]>`select count(*)::int as n from gh_event where repo = any(${list})`,
 
@@ -53,23 +54,36 @@ export async function loadAnalytics(list: string[]): Promise<Analytics> {
         select count(*)::int as n,
                round(percentile_cont(0.5) within group (order by hours)::numeric, 1) as median,
                round(max(hours)::numeric, 1) as slowest
-          from cycle_time where repo = any(${list})`,
+          from cycle_time where repo = any(${list}) and merged_at >= coalesce(${since}::timestamptz, '-infinity')`,
 
       // A pull request with no approval yet is not a fast review, it is an
       // unfinished one — counted separately rather than folded into the median.
       sql<any[]>`
         select count(*) filter (where approved_at is not null)::int as approved,
-               count(*) filter (where approved_at is null)::int     as waiting,
+               count(*) filter (where approved_at is null and not exists (
+                 select 1 from gh_event e where e.repo = r.repo and e.number = r.task_number
+                   and e.kind in ('pr_merged', 'pr_closed') and e.occurred_at >= r.opened_at
+               ))::int as waiting,
                round((percentile_cont(0.5) within group (order by hours)
                       filter (where hours is not null))::numeric, 1) as median
-          from review_latency where repo = any(${list})`,
+          from review_latency r where repo = any(${list}) and opened_at >= coalesce(${since}::timestamptz, '-infinity')`,
+
+      sql<{ repo: string; task_number: number; opened_at: string }[]>`
+        select r.repo, r.task_number, r.opened_at from review_latency r
+        where r.repo = any(${list}) and r.approved_at is null and r.task_number is not null
+          and r.opened_at >= coalesce(${since}::timestamptz, '-infinity')
+          and not exists (select 1 from gh_event e where e.repo = r.repo and e.number = r.task_number
+            and e.kind in ('pr_merged', 'pr_closed') and e.occurred_at >= r.opened_at)
+        order by opened_at limit 25`,
 
       // Rework: a task that was merged and then needed more commits. Not a
       // measure of sloppiness — it is a measure of how often "done" was not.
       sql<any[]>`
-        select (select count(*) from cycle_time where repo = any(${list}))::int as merged,
+        select (select count(*) from cycle_time where repo = any(${list})
+                 and merged_at >= coalesce(${since}::timestamptz, '-infinity'))::int as merged,
                (select count(*) from cycle_time c
                  where c.repo = any(${list})
+                   and c.merged_at >= coalesce(${since}::timestamptz, '-infinity')
                    and exists (select 1 from commit_event e
                                 where e.repo = c.repo and e.issue_number = c.issue_number
                                   and e.committed_at > c.merged_at))::int as reworked`,
@@ -83,6 +97,7 @@ export async function loadAnalytics(list: string[]): Promise<Analytics> {
                count(*) filter (where agent_authored)::int as agent_authored
           from gh_event
          where repo = any(${list}) and kind = 'pr_merged'
+           and occurred_at >= coalesce(${since}::timestamptz, '-infinity')
            and payload->'pull_request'->'user'->>'login' is not null
          group by 1 order by merged desc, login limit 50`,
 
@@ -90,16 +105,18 @@ export async function loadAnalytics(list: string[]): Promise<Analytics> {
         select agent, count(*)::int as runs,
                count(*) filter (where status = 'failure')::int as failed,
                coalesce(sum(cost_usd), 0)::float as cost
-          from agent_run where repo = any(${list}) group by agent order by cost desc`,
+          from agent_run where repo = any(${list}) and started_at >= coalesce(${since}::timestamptz, '-infinity')
+          group by agent order by cost desc`,
 
       sql<any[]>`
         select u.name, count(*)::int as runs, coalesce(sum(r.cost_usd), 0)::float as cost
           from agent_run r left join app_user u on u.id = r.requester_id
-         where r.repo = any(${list}) group by u.name order by cost desc`,
+         where r.repo = any(${list}) and r.started_at >= coalesce(${since}::timestamptz, '-infinity')
+         group by u.name order by cost desc`,
 
       sql<any[]>`
         select coalesce(sum(cost_usd), 0)::float as total, count(*)::int as runs
-          from agent_run where repo = any(${list})`,
+          from agent_run where repo = any(${list}) and started_at >= coalesce(${since}::timestamptz, '-infinity')`,
 
       // The last time anything happened against each task, from either source.
       sql<{ repo: string; number: number; last_at: string }[]>`
@@ -124,6 +141,7 @@ export async function loadAnalytics(list: string[]): Promise<Analytics> {
       approved: review[0].approved,
       waiting: review[0].waiting,
       median: review[0].median === null ? null : Number(review[0].median),
+      waitingTasks,
     },
     rework: { merged: rework[0].merged, reworked: rework[0].reworked },
     people: people.map((p) => ({ login: p.login, merged: p.merged, agentAuthored: p.agent_authored })),

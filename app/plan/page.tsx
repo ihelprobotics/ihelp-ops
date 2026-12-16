@@ -18,7 +18,7 @@
 // in GitHub, which docs/06 says is where the truth about work lives.
 
 import { auth } from "@/auth";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import Link from "next/link";
 import { BASE_CSS } from "@/app/ui/base-css";
 import { isAdmin, canPlan } from "@/app/lib/roles";
@@ -45,17 +45,9 @@ export default async function PlanPage() {
   }
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>Plan</h1>
-          <p className="sub">
-            Describe what you want built. An agent breaks it into tasks, you
-            edit them, and each one you keep becomes an issue.
-          </p>
-          <Nav current="plan" role={role} />
-        </div>
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="plan" role={role} email={session?.user?.email} title="Plan"
+        description=<>Describe what you want built. An agent breaks it into tasks, you edit them, and each one you keep becomes an issue.</> />
 
       {/* Refused with the reason and the alternative, rather than a blank page
           or a hidden link — the same choice the locked agent tiles make. */}
@@ -94,7 +86,7 @@ export default async function PlanPage() {
         </div>
       )}
 
-      {allowed && linked && !error && <PlanForm repos={list} />}
+      {allowed && linked && session?.user?.id && !error && <PlanForm repos={list} accountId={session.user.id} />}
 
       <style dangerouslySetInnerHTML={{ __html: PLAN_CSS }} />
     </main>

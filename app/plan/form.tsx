@@ -14,12 +14,13 @@
 // and counting, and the ones that worked are real work that must not be opened
 // twice by retrying the whole set.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import TaskTemplates from "@/app/ui/task-templates";
 
-type Step = { title: string; body: string; keep: boolean };
-type Result = { title: string; ok: boolean; number?: number; url?: string; error?: string };
+type Step = { id: string; title: string; body: string; keep: boolean };
+type Result = { id: string; title: string; ok: boolean; number?: number; url?: string; error?: string };
 
-export default function PlanForm({ repos }: { repos: string[] }) {
+export default function PlanForm({ repos, accountId }: { repos: string[]; accountId: string }) {
   const [repo, setRepo] = useState(repos[0] ?? "");
   const [prompt, setPrompt] = useState("");
   const [steps, setSteps] = useState<Step[] | null>(null);
@@ -29,6 +30,26 @@ export default function PlanForm({ repos }: { repos: string[] }) {
   const [err, setErr] = useState("");
   const [results, setResults] = useState<Result[] | null>(null);
   const [said, setSaid] = useState("");
+  const [restored, setRestored] = useState(false);
+  const draftKey = `ihelp-plan:${accountId}`;
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(draftKey) || "null");
+      if (saved && repos.includes(saved.repo)) {
+        setRepo(saved.repo);
+        setPrompt(saved.prompt ?? "");
+        setSteps(Array.isArray(saved.steps) ? saved.steps : null);
+        setResults(Array.isArray(saved.results) ? saved.results : null);
+      }
+    } catch { /* The form works when browser storage is unavailable. */ }
+    setRestored(true);
+  }, [draftKey, repos]);
+  useEffect(() => {
+    if (!restored) return;
+    try { sessionStorage.setItem(draftKey, JSON.stringify({ repo, prompt, steps, results })); }
+    catch { /* Keep unsaved fields visible when browser storage is unavailable. */ }
+  }, [restored, draftKey, repo, prompt, steps, results]);
 
   // An expired session comes back from the middleware as the login page, and
   // calling .json() on HTML reports a parser error instead of the problem.
@@ -54,7 +75,7 @@ export default function PlanForm({ repos }: { repos: string[] }) {
     setBusy("plan"); setErr(""); setResults(null); setSaid("");
     try {
       const data = await post("/api/plan", { repo, prompt: prompt.trim() });
-      setSteps(data.tasks.map((t: any) => ({ title: t.title, body: t.body, keep: true })));
+      setSteps(data.tasks.map((t: any) => ({ id: crypto.randomUUID(), title: t.title, body: t.body, keep: true })));
       setSummary(data.summary ?? "");
       setCost(data.cost ?? 0);
     } catch (e: any) {
@@ -72,13 +93,18 @@ export default function PlanForm({ repos }: { repos: string[] }) {
       const data = await post("/api/plan/open", {
         repo,
         prompt: prompt.trim(),
-        tasks: keeping.map((s) => ({ title: s.title, body: s.body })),
+        tasks: keeping.map((s) => ({ id: s.id, title: s.title, body: s.body })),
       });
-      setResults(data.results ?? []);
+      const outcomes: Result[] = data.results ?? [];
+      const published = new Set(outcomes.filter((result) => result.ok).map((result) => result.id));
+      setResults((current) => [...(current ?? []).filter((r) => !outcomes.some((next) => next.id === r.id)), ...outcomes]);
       setSaid(data.message ?? "");
       // Whatever was opened is now on the board and must not be sent again.
       // What failed stays on screen in the results, with its reason.
-      if (data.opened > 0) setSteps(null);
+      setSteps((current) => {
+        const remaining = current?.filter((step) => !published.has(step.id));
+        return remaining?.length ? remaining : null;
+      });
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -101,7 +127,9 @@ export default function PlanForm({ repos }: { repos: string[] }) {
           </select>
         </div>
 
+        <TaskTemplates disabled={busy !== null} onInsert={(template) => setPrompt((current) => current ? current + "\n\n" + template : template)} />
         <textarea
+          aria-label="Plan description"
           rows={5}
           value={prompt}
           disabled={busy !== null}
@@ -126,7 +154,7 @@ export default function PlanForm({ repos }: { repos: string[] }) {
         <>
           <div className="plan-form">
             {steps.map((s, i) => (
-              <div className={"step" + (s.keep ? "" : " off")} key={i}>
+              <div className={"step" + (s.keep ? "" : " off")} key={s.id}>
                 <input
                   type="checkbox"
                   checked={s.keep}
@@ -136,11 +164,13 @@ export default function PlanForm({ repos }: { repos: string[] }) {
                 />
                 <div className="step-fields">
                   <input
+                    aria-label={`Task ${i + 1} title`}
                     value={s.title}
                     disabled={busy !== null || !s.keep}
                     onChange={(e) => edit(i, { title: e.target.value })}
                   />
                   <textarea
+                    aria-label={`Task ${i + 1} description`}
                     rows={4}
                     value={s.body}
                     disabled={busy !== null || !s.keep}
@@ -155,7 +185,8 @@ export default function PlanForm({ repos }: { repos: string[] }) {
             <button className="go" type="button" disabled={busy !== null || keeping === 0} onClick={openThem}>
               {busy === "open"
                 ? "Opening…"
-                : `Open ${keeping} issue${keeping === 1 ? "" : "s"} in ${repo}`}
+                : results?.some((result) => !result.ok) ? "Retry selected tasks"
+                  : `Open ${keeping} issue${keeping === 1 ? "" : "s"} in ${repo}`}
             </button>
             {keeping === 0 && <span className="muted small">Nothing is ticked, so there is nothing to open.</span>}
           </div>

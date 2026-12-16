@@ -9,40 +9,43 @@ import Link from "next/link";
 import { auth } from "@/auth";
 import { loadTeam } from "@/app/lib/people";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
+import { upcomingLeave } from "@/app/lib/upcoming-leave";
+import Upcoming from "@/app/leave/upcoming";
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamPage() {
+export default async function TeamPage({ searchParams }: {
+  searchParams: Promise<{ q?: string; pod?: string; lead?: string }>;
+}) {
   const session = await auth();
+  const params = await searchParams;
+  const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
   // The Admin link, shown only to those it is for. The page itself checks too.
   const role = session?.user?.role ?? "";
 
   let team: Awaited<ReturnType<typeof loadTeam>> | null = null;
   let error = "";
+  let dates: Awaited<ReturnType<typeof upcomingLeave>> = [];
   try {
-    team = await loadTeam();
+    [team, dates] = await Promise.all([loadTeam(), upcomingLeave()]);
   } catch (e: any) {
     error = e?.message ?? String(e);
   }
 
   const away = team?.pods.flatMap((p) => p.members).filter((m) => m.onLeave) ?? [];
+  const leads = [...new Set(team?.pods.flatMap((pod) => pod.members.map((member) => member.lead_email))
+    .filter(Boolean) ?? [])];
+  const shownPods = team?.pods.filter((pod) => !params.pod || pod.pod === params.pod)
+    .map((pod) => ({ ...pod, members: pod.members.filter((member) =>
+      (!params.lead || member.lead_email === params.lead) &&
+      [member.name, member.email, member.gh_login].some((value) => !q || value?.toLowerCase().includes(q.toLowerCase())),
+    ) })).filter((pod) => pod.members.length) ?? [];
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>Team</h1>
-          <p className="sub">{team?.repos.length ? team.repos.join(" · ") : "no repositories configured"}</p>
-          <Nav current="team" role={role} />
-        </div>
-        {session?.user && (
-          <div className="who">
-            <b>{session.user.name}</b>
-            <span>{session.user.login ? `@${session.user.login}` : "GitHub not linked"}</span>
-          </div>
-        )}
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="team" role={role} email={session?.user?.email} title="Team"
+        description={team?.repos.length ? team.repos.join(" · ") : "no repositories configured"} />
 
       {error && <div className="error">{error}</div>}
 
@@ -75,7 +78,19 @@ export default async function TeamPage() {
             </div>
           </section>
 
-          {team.pods.map((pod) => (
+          <Upcoming dates={dates} />
+          <form className="row" role="search">
+            <label>Find a person <input type="search" name="q" defaultValue={q} maxLength={100} /></label>
+            <label>Pod <select name="pod" defaultValue={params.pod ?? ""}><option value="">All pods</option>
+              {team.pods.map((pod) => <option key={pod.pod}>{pod.pod}</option>)}
+            </select></label>
+            <label>Lead <select name="lead" defaultValue={params.lead ?? ""}><option value="">All leads</option>
+              {leads.map((lead) => <option key={lead}>{lead}</option>)}
+            </select></label>
+            <button type="submit">Find people</button>
+          </form>
+          {!shownPods.length && <p>No people match these filters.</p>}
+          {shownPods.map((pod) => (
             <section key={pod.pod}>
               <p className="pod">{pod.pod}</p>
               <div className="card">

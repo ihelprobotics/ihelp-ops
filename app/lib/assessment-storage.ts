@@ -72,3 +72,16 @@ export async function openAssessmentFile(object: string): Promise<Response> {
   }
   return response;
 }
+
+export async function removeAssessmentFiles(prefixes: string[]) {
+  if (!prefixes.length) return;
+  const { url, headers } = storageConfig();
+  const response = await fetch(`${url}/object/${BUCKET}`, {
+    method: "DELETE",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ prefixes }),
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new AssessmentError("The draft files could not be removed from Storage. Try again.", 503);
+}

@@ -92,12 +92,15 @@ export async function POST(req: Request) {
   let threadId: string;
   let past: { role: "user" | "assistant"; content: string }[];
   try {
-    ({ threadId, past } = await withUser(uid, role, async (tx) => {
-      const id = await threadFor(tx, uid, repo, issue, agent);
+    const turn = await withUser(uid, role, async (tx) => {
+      const { id, archived_at } = await threadFor(tx, uid, repo, issue, agent);
+      if (archived_at) return null;
       const prior = await history(id, tx);
       await tx`insert into chat_message (thread_id, role, content) values (${id}, 'user', ${message})`;
       return { threadId: id, past: prior };
-    }));
+    });
+    if (!turn) return Response.json({ error: "Restore this conversation before sending another message." }, { status: 409 });
+    ({ threadId, past } = turn);
   } catch (e: any) {
     return Response.json({ error: `The conversation could not be saved: ${e?.message ?? String(e)}` }, { status: 500 });
   }

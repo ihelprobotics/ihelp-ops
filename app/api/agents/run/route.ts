@@ -8,6 +8,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { sql } from "@/lib/db";
+import { parseRepo, repoFromPath } from "@/app/lib/repos";
 
 // Graduated access and the draft-tier exclusion both come from the shared
 // roster in app/lib/agents.ts, so the board, the chat picker and this gate
@@ -20,9 +21,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Sign in with GitHub first." }, { status: 401 });
   }
 
-  const { agent, repo, issue, brief } = await req.json();
-  if (!agent || !repo || !issue) {
-    return NextResponse.json({ error: "agent, repo and issue are all required." }, { status: 400 });
+  const { agent, repo, issue, brief } = await req.json().catch(() => ({})) ?? {};
+  const target = typeof repo === "string" ? parseRepo(repo) : null;
+  if (typeof agent !== "string" || !target || !Number.isSafeInteger(issue) || issue < 1) {
+    return NextResponse.json({ error: "Choose an agent, a configured repository, and a valid issue number." }, { status: 400 });
   }
 
   // The brief is optional, and it is the one thing here a person typed.
@@ -72,28 +74,40 @@ export async function POST(req: Request) {
     );
   }
 
-  // Two concurrent runs per person. Same WIP limit as everything else here.
-  const [{ count }] = await sql`
-    select count(*)::int from agent_run
-    where requester_id = ${user.id} and status in ('queued','running')
-  `;
-  if (count >= 2) {
-    return NextResponse.json(
-      { error: "You already have two agent runs going. Finish one first — the limit is two for people and agents alike." },
-      { status: 429 }
-    );
+  try {
+    if (!await repoFromPath(target.owner, target.name)) {
+      return NextResponse.json({ error: "Choose one of the repositories this portal reports on." }, { status: 404 });
+    }
+  } catch (error) {
+    return NextResponse.json({ error: (error as Error).message }, { status: 503 });
   }
+  if (!process.env.GH_DISPATCH_TOKEN) return NextResponse.json({ error: "Check GH_DISPATCH_TOKEN in the server environment." }, { status: 503 });
 
-  const [run] = await sql`
-    insert into agent_run (requester_id, agent, repo, issue_number, status)
-    values (${user.id}, ${agent}, ${repo}, ${issue}, 'queued')
-    returning id
-  `;
+  const reservation = await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended('agent:' || ${user.id}, 0))`;
+    // Older uncertain dispatches can still receive a late workflow callback.
+    await tx`update agent_run set status = 'failure', finished_at = now(), dispatch_expired = true
+      where requester_id = ${user.id} and status = 'queued' and started_at < now() - interval '1 hour'`;
+    const active = await tx<{ id: string; agent: string; repo: string; issue_number: number }[]>`
+      select id, agent, repo, issue_number from agent_run
+      where requester_id = ${user.id} and status in ('queued','running')`;
+    if (active.some((run) => run.agent === agent && run.repo === repo && run.issue_number === issue)) return { conflict: true };
+    if (active.length >= 2) return {};
+    const [run] = await tx<{ id: string }[]>`
+      insert into agent_run (requester_id, agent, repo, issue_number, status)
+      values (${user.id}, ${agent}, ${repo}, ${issue}, 'queued') returning id`;
+    return { run };
+  });
+  const { run } = reservation;
+  if (!run) return NextResponse.json({ error: reservation.conflict
+    ? "This agent already has a run for this task. Check GitHub Actions for its status."
+    : "You already have two active agent runs. Wait for one to finish." }, { status: 429 });
 
   const res = await fetch(
     `https://api.github.com/repos/${repo}/actions/workflows/agent-run.yml/dispatches`,
     {
       method: "POST",
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${process.env.GH_DISPATCH_TOKEN}`,
         Accept: "application/vnd.github+json",
@@ -113,11 +127,14 @@ export async function POST(req: Request) {
         },
       }),
     }
-  );
+  ).catch(() => null);
+
+  if (!res) return NextResponse.json({ run_id: run.id, error:
+    "GitHub did not confirm the dispatch. Check the workflow in GitHub Actions before trying again." }, { status: 503 });
 
   if (!res.ok) {
     const detail = await res.text();
-    await sql`update agent_run set status='failure', finished_at=now() where id=${run.id}`;
+    await sql`update agent_run set status='failure', finished_at=now() where id=${run.id} and status = 'queued'`;
 
     // Say what actually failed. A generic error sends people hunting in the
     // wrong place, which is the same failure this codebase avoids elsewhere.
@@ -141,11 +158,13 @@ export async function POST(req: Request) {
     );
   }
 
-  await sql`update agent_run set status='running' where id=${run.id}`;
+  const [updated] = await sql`update agent_run set status='running'
+    where id=${run.id} and status='queued' returning status`;
+  const status = updated?.status ?? (await sql`select status from agent_run where id = ${run.id}`)[0]?.status;
 
   return NextResponse.json({
     run_id: run.id,
-    status: "running",
-    message: `The ${agent} agent is working on ${repo}#${issue}. It will open a PR. You own what it produces — read it, run it, be ready to explain it.`,
+    status,
+    message: `GitHub accepted the ${agent} run for ${repo}#${issue}. Check the workflow for progress and results.`,
   });
 }

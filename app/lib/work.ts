@@ -13,7 +13,7 @@
 // error rather than throwing. One repository the token lost access to must not
 // blank the other twelve, and it must not be reported as an empty backlog.
 
-import { ghFetch, expectList } from "@/app/lib/github";
+import { ghList } from "@/app/lib/github";
 import { cached, invalidate } from "@/app/lib/cache";
 
 export type OpenWork = {
@@ -58,14 +58,14 @@ export function noteNewTask(repo: string, issue: any): void {
 export async function openWorkFor(repo: string): Promise<OpenWork> {
   return cached(`work:${repo}`, async () => {
     try {
-      const [issuesRes, branchesRes] = await Promise.all([
-        ghFetch(`/repos/${repo}/issues?state=open&per_page=100`),
+      const [issues, branches] = await Promise.all([
+        ghList(`/repos/${repo}/issues?state=open&per_page=100`, "issues"),
         // A failed branch listing degrades stage 20 and nothing else, so it is
         // allowed to come back empty rather than taking the repository with it.
-        ghFetch(`/repos/${repo}/branches?per_page=100`).catch(() => ({ status: 0, body: [] })),
+        ghList(`/repos/${repo}/branches?per_page=100`, "branches").catch(() => []),
       ]);
 
-      const listed = expectList(issuesRes.body, "issues").filter((i: any) => !i.pull_request);
+      const listed = issues.filter((i) => !i.pull_request);
 
       // Anything we opened that GitHub has not indexed yet. Deduped by number,
       // so the moment its own list catches up this adds nothing.
@@ -76,7 +76,7 @@ export async function openWorkFor(repo: string): Promise<OpenWork> {
       return {
         repo,
         issues: [...listed, ...pending],
-        branches: (Array.isArray(branchesRes.body) ? branchesRes.body : []).map((b: any) => b.name as string),
+        branches: branches.map((b) => b.name as string),
         error: null,
       };
     } catch (e: any) {

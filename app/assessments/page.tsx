@@ -6,12 +6,13 @@ import { assessmentStaffActor } from "@/app/lib/assessment-actors";
 import { assessmentCandidateDirectory, assessmentReviewers, assessmentTaskLibrary } from "@/app/lib/assessment-data";
 import type { AssessmentActor } from "@/app/lib/assessment-model";
 import { canManageAssessments, isAdmin } from "@/app/lib/roles";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import { STAFF_ASSESSMENT_CSS } from "./staff-css";
 import CandidateDirectory, { assessmentHref, candidateDirectory, candidateStage, type AssessmentQuery } from "./directory";
 import CandidateDetail from "./candidate-detail";
 import Invitations from "./invitations";
 import TaskLibrary from "./task-library";
+import SectionError from "./section-error";
 
 export const metadata = { title: "Manage assessments | iHelp Ops" };
 export const dynamic = "force-dynamic";
@@ -20,19 +21,32 @@ const SECTIONS = [
   ["candidates", "Candidates"], ["assignments", "Assignments"], ["tasks", "Task library"], ["invitations", "Invitations"],
 ] as const;
 
-async function AssessmentSection({ actor, section, query }: {
+type SectionProps = {
   actor: AssessmentActor;
   section: (typeof SECTIONS)[number][0];
   query: AssessmentQuery;
-}) {
+};
+
+async function AssessmentSection(props: SectionProps) {
+  const start = performance.now();
+  try {
+    return await renderSection(props);
+  } finally {
+    const elapsed = Math.round(performance.now() - start);
+    if (elapsed >= 400) console.info("Slow assessment section", { section: props.section, elapsedMs: elapsed });
+  }
+}
+
+async function renderSection({ actor, section, query }: SectionProps) {
   if (section === "invitations") {
     const leads = await assessmentReviewers(actor);
     return <Invitations actorId={actor.id} leads={leads} allowPreapproval={isAdmin(actor.role)} />;
   }
   if (section === "tasks") {
     if (query.create === "1") return <TaskLibrary tasks={[]} composing />;
-    const { tasks, owner } = await assessmentTaskLibrary(actor, query.task);
-    return <TaskLibrary tasks={tasks} owner={owner} selectedId={query.task} composing={false} />;
+    const library = await assessmentTaskLibrary(actor, query.task, query.draft);
+    const revision = query.edit === "1" && library.canEdit ? library.tasks.find((task) => task.id === query.task) : undefined;
+    return <TaskLibrary {...library} selectedId={query.task} revision={revision} composing={false} />;
   }
 
   const { candidates, detail } = await assessmentCandidateDirectory(actor, query.candidate);
@@ -40,7 +54,9 @@ async function AssessmentSection({ actor, section, query }: {
     const { listQuery } = candidateDirectory(candidates, section, query);
     const backHref = assessmentHref(listQuery);
     if (detail) {
+      const reviewers = await assessmentReviewers(actor);
       return <CandidateDetail key={detail.candidate.id} {...detail}
+        reviewers={reviewers}
         backHref={backHref} backLabel={section === "assignments" ? "Assignments" : "Candidates"} />;
     }
     return (
@@ -84,18 +100,10 @@ export default async function AssessmentManagementPage({ searchParams }: {
   const section = SECTIONS.find(([value]) => value === query.section)?.[0] ?? "candidates";
 
   return (
-    <main className="wrap assessment staff-assessments">
-      <header className="staff-site-header">
-        <span className="staff-wordmark">iHelp Ops</span>
-        <Nav current="assessments" role={actor.role} />
-      </header>
-      <div className="staff-title">
-        <div>
-          <h1>Assessments</h1>
-          <p>Manage candidate work and internship decisions.</p>
-        </div>
-        <Link className="staff-button primary" href={assessmentHref({ section: "invitations" })}>Invite candidate</Link>
-      </div>
+    <main className="wrap portal-page assessment staff-assessments">
+      <PortalHeader current="assessments" role={actor.role} email={session.user.email} title="Assessments"
+        description="Manage candidate work and internship decisions."
+        actions={<Link className="staff-button primary" href={assessmentHref({ section: "invitations" })}>Invite candidate</Link>} />
       <nav className="staff-sections" aria-label="Assessment sections">
         {SECTIONS.map(([value, label]) => (
           <Link key={value} aria-current={section === value ? "page" : undefined}
@@ -104,7 +112,9 @@ export default async function AssessmentManagementPage({ searchParams }: {
       </nav>
 
       <Suspense key={assessmentHref(query)} fallback={<p role="status">Loading assessment section…</p>}>
-        <AssessmentSection actor={actor} section={section} query={query} />
+        <SectionError key={assessmentHref(query)}>
+          <AssessmentSection actor={actor} section={section} query={query} />
+        </SectionError>
       </Suspense>
       <style dangerouslySetInnerHTML={{ __html: STAFF_ASSESSMENT_CSS }} />
     </main>

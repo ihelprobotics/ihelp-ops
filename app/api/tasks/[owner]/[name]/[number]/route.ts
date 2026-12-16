@@ -13,7 +13,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { sql } from "@/lib/db";
-import { ghFetch, startTask, openPR, merge, assign } from "@/app/lib/github";
+import { ghFetch, ghList, startTask, openPR, merge, assign } from "@/app/lib/github";
 import { branchIsForTask } from "@/app/lib/progress";
 import { repoFromPath, taskRef } from "@/app/lib/repos";
 import { canAssign, assignmentMessage, assignsOthers } from "@/app/lib/assign";
@@ -203,8 +203,8 @@ async function taskBranch(repo: string, issue: number, requested?: string): Prom
     }
     return requested;
   }
-  const { body } = await ghFetch(`/repos/${repo}/branches?per_page=100`);
-  const found = (Array.isArray(body) ? body : [])
+  const branches = await ghList(`/repos/${repo}/branches?per_page=100`, "branches");
+  const found = branches
     .map((b: any) => b.name as string)
     .filter((b) => branchIsForTask(b, issue));
   if (found.length === 0) {

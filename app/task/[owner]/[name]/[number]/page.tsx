@@ -19,6 +19,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
+import PortalHeader from "@/app/ui/portal-header";
 import { loadTask } from "@/app/lib/task";
 import { repoFromPath } from "@/app/lib/repos";
 import { assignsOthers } from "@/app/lib/assign";
@@ -30,13 +31,15 @@ import Evidence from "./evidence";
 import Chat from "./chat";
 import { withUser } from "@/lib/db";
 import { CHAT_AGENTS } from "@/app/lib/agents";
+import { loadChatPage, type ChatPage } from "@/app/lib/chat-page";
 
 export const dynamic = "force-dynamic";
 
 export default async function TaskPage({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ owner: string; name: string; number: string }>;
+  searchParams: Promise<{ agent?: string }>;
 }) {
   const p = await params;
   const n = Number(p.number);
@@ -85,46 +88,58 @@ export default async function TaskPage({
   // The stored conversation, read as this person so the chat policies apply.
   // A failure here must not take the task page down — the chat simply starts
   // empty and the reason is on the server log, not in the reader's way.
-  let chatHistory: { agent: string; messages: any[] } = { agent: CHAT_AGENTS[0], messages: [] };
-  if (session?.user?.id && repo) {
+  let chatHistory: ChatPage = { agent: CHAT_AGENTS[0], messages: [] };
+  let chatError = "";
+  if (session?.user?.id && repo && task) {
+    const viewer = { id: session.user.id, role: session.user.role ?? "member" };
     try {
-      chatHistory = await withUser(session.user.id, session.user.role ?? "member", async (tx) => {
-        const [t] = await tx<any[]>`
-          select id, agent from chat_thread
-           where user_id = ${session.user.id} and repo = ${repo} and issue_number = ${n}
-           order by created_at desc limit 1`;
-        if (!t) return { agent: CHAT_AGENTS[0], messages: [] };
-        const rows = await tx<any[]>`
-          select role, content, cost_usd from chat_message
-           where thread_id = ${t.id} order by created_at, id limit 100`;
-        return {
-          agent: t.agent,
-          messages: rows.map((r) => ({ role: r.role, content: r.content, cost: r.cost_usd ? Number(r.cost_usd) : undefined })),
-        };
-      });
-    } catch { /* start empty */ }
+      const requestedAgent = (await searchParams).agent;
+      const agent = requestedAgent && CHAT_AGENTS.includes(requestedAgent) ? requestedAgent
+        : (await withUser(viewer.id, viewer.role, (tx) => tx<{ agent: string }[]>`
+          select agent from chat_thread where user_id = ${viewer.id} and repo = ${repo} and issue_number = ${n}
+          order by created_at desc limit 1`))[0]?.agent;
+      if (agent) chatHistory = await loadChatPage(viewer, repo, n, agent);
+    } catch (cause) {
+      console.error("Could not read the task conversation", cause);
+      chatError = "Your conversation could not be loaded. Reload the task to try again.";
+    }
   }
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <Link className="back muted" href="/">&larr; Board</Link>
-          <h1>{task ? `#${task.number} ${task.issue.title}` : `#${n}`}</h1>
-          <p className="sub">{repo ?? `${p.owner}/${p.name}`}</p>
-        </div>
-        {task && (
-          <div className="who">
-            <b className="pct">{task.progress}%</b>
-            <span>{task.stage}</span>
-          </div>
-        )}
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="board" email={session?.user?.email} role={session?.user?.role ?? ""} title={task ? `#${task.number} ${task.issue.title}` : `#${n}`}
+        description={repo ?? `${p.owner}/${p.name}`}
+        back={<Link className="portal-back" href="/">&larr; Board</Link>}
+        actions={task && <span className="portal-hero-badge">{task.progress}% complete · {task.stage}</span>} />
 
       {error && <div className="error">{error}</div>}
 
       {task && (
         <>
+          <section className="card" aria-label="Next action">
+            <h2>Next action</h2>
+            {task.issue.state === "closed" || task.pr?.state === "merged" ? (
+              <p>This task is closed or its pull request is merged.</p>
+            ) : !task.issue.assignee ? <p>Take or assign this task to establish an owner.</p>
+              : task.pr?.state === "open" ? (
+                <p>{task.pr.checksError || (task.pr.humanApproved
+                  ? "Check merge readiness and resolve any remaining GitHub checks."
+                  : "A reviewer needs to approve the pull request. Check GitHub for review and CI status.")}</p>
+              ) : task.branches.length
+                ? <p>@{task.issue.assignee} can open a pull request when the branch is ready.</p>
+                : <p>@{task.issue.assignee} can start a task branch.</p>}
+            <a href={task.issue.url}>GitHub issue</a>{" "}
+            {task.pr?.state === "open" && <>
+              <a href={task.pr.url}>Pull request</a>{" "}
+              <a href={`${task.pr.url}/checks`}>All checks</a>
+              {!!task.pr.failedChecks.length && <ul aria-label="Failed checks">
+                {task.pr.failedChecks.map((check) => <li key={check.id}>
+                  {check.url ? <a href={check.url}>{check.name}</a> : check.name}
+                  {" · "}{check.conclusion.replaceAll("_", " ")}
+                </li>)}
+              </ul>}
+            </>}
+          </section>
           <div className="bar" style={{ marginTop: 16 }}><i style={{ width: `${task.progress}%` }} /></div>
           <div className="labels">
             <span className="label">{task.issue.state}</span>
@@ -176,10 +191,12 @@ export default async function TaskPage({
             </div>
           </section>
 
-          <section>
+          <section id="talk-to-agent">
             <h2>Ask an agent</h2>
             <div className="card">
+              {chatError && <p role="alert">{chatError}</p>}
               <Chat
+                key={`${repo}#${task.number}/${chatHistory.agent}`}
                 owner={p.owner}
                 name={p.name}
                 issue={task.number}

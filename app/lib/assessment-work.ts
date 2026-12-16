@@ -40,6 +40,9 @@ export async function inviteCandidate(actor: AssessmentActor, body: Record<strin
     await lock(tx, email);
     const [member] = await tx`select id from app_user where lower(email) = ${email}`;
     if (member) throw new AssessmentError("A dashboard account already uses that email.", 409);
+    await lock(tx, `assessment:github:${login.toLowerCase()}`);
+    const [conflict] = await tx<{ used: boolean }[]>`select assessment_github_conflict(${login}) as used`;
+    if (conflict.used) throw new AssessmentError("That GitHub username is already linked to a dashboard account or active invitation.", 409);
     const [lead] = await tx`
       select id from app_user where id = ${leadId} and active and role in ('lead', 'cto', 'founder')`;
     if (!lead) throw new AssessmentError("Select an active lead, CTO, or founder.");
@@ -60,11 +63,23 @@ export async function updateCandidateGitHub(actor: AssessmentActor, body: Record
   const login = assessmentGitHub(body.githubLogin);
   await withUser(actor.id, actor.role, async (tx) => {
     await lock(tx, id);
+    await lock(tx, `assessment:github:${login.toLowerCase()}`);
+    const [conflict] = await tx<{ used: boolean }[]>`select assessment_github_conflict(${login}, ${id}) as used`;
+    if (conflict.used) throw new AssessmentError("That GitHub username is already linked to another account or invitation.", 409);
     const [candidate] = await tx`
       update assessment_candidate set github_login = ${login}
        where id = ${id} and state = 'invited' returning id`;
     if (!candidate) throw new AssessmentError("This candidate is unavailable for changes.", 404);
   });
+}
+
+export async function changeCandidateRegistration(
+  actor: AssessmentActor, operation: "email" | "reviewer" | "reopened", body: Record<string, unknown>,
+) {
+  const id = assessmentUuid(body.candidateId, "candidate");
+  const value = operation === "email" ? assessmentEmail(body.email)
+    : operation === "reviewer" ? assessmentUuid(body.leadId, "reviewer") : "";
+  await withUser(actor.id, actor.role, (tx) => tx`select assessment_change_registration(${id}, ${operation}, ${value})`);
 }
 
 export async function claimAssessment(actor: AssessmentActor, rawTask: unknown) {
@@ -79,6 +94,7 @@ export async function claimAssessment(actor: AssessmentActor, rawTask: unknown) 
     const [attempt] = await tx<Attempt[]>`
       insert into assessment_attempt (candidate_id, task_id)
       select ${actor.id}, id from assessment_task where id = ${taskId} and published_at is not null
+        and archived_at is null and replaces_task_id is null
       on conflict do nothing returning id`;
     if (!attempt) throw new AssessmentError("That task is no longer available. Refresh to choose another task.", 409);
     await record(tx, actor, attempt.id, "claimed");

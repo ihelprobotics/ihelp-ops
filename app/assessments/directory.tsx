@@ -38,6 +38,14 @@ const FILTERS = [
   ["closed", "Closed"],
 ] as const;
 
+function timeWaiting(since: string) {
+  const hours = Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 3_600_000));
+  if (hours < 1) return "Under an hour";
+  if (hours < 24) return hours === 1 ? "1 hour" : `${hours} hours`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
 export function candidateDirectory(candidates: AssessmentCandidate[], section: string, query: AssessmentQuery) {
   const assignments = section === "assignments";
   const scope = assignments
@@ -53,6 +61,8 @@ export function candidateDirectory(candidates: AssessmentCandidate[], section: s
     return stageMatch && [person.email, person.github_login, person.task_title, person.lead_label]
       .some((value) => value?.toLowerCase().includes(needle));
   });
+  const oldest = query.sort === "oldest";
+  if (oldest) matches.sort((a, b) => (a.waiting_since ?? "").localeCompare(b.waiting_since ?? ""));
   const pageSize = 12;
   const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
   const page = Math.min(pageCount, Math.max(1, Number.parseInt(query.page ?? "", 10) || 1));
@@ -60,6 +70,7 @@ export function candidateDirectory(candidates: AssessmentCandidate[], section: s
     section: assignments ? section : undefined,
     filter: filter === "all" ? undefined : filter,
     q,
+    sort: oldest ? "oldest" : undefined,
     page: page === 1 ? undefined : String(page),
   };
   return { scope, matches, page, pageCount, pageSize, listQuery, filter, q, assignments };
@@ -85,6 +96,10 @@ export default function CandidateDirectory({ candidates, section, query }: {
           {listQuery.filter && <input type="hidden" name="filter" value={listQuery.filter} />}
           <label className="sr-only" htmlFor="candidate-search">Search candidates</label>
           <input id="candidate-search" type="search" name="q" defaultValue={q} maxLength={120} placeholder="Search candidates" />
+          <label className="sr-only" htmlFor="candidate-order">Candidate order</label>
+          <select id="candidate-order" name="sort" defaultValue={listQuery.sort ?? ""}>
+            <option value="">Default order</option><option value="oldest">Oldest first</option>
+          </select>
           <button type="submit">Search</button>
         </form>
       </div>
@@ -93,7 +108,7 @@ export default function CandidateDirectory({ candidates, section, query }: {
         <nav className="staff-filters" aria-label="Filter by stage">
           {FILTERS.map(([value, label]) => (
             <Link key={value} aria-current={filter === value ? "page" : undefined}
-              href={assessmentHref({ q, filter: value === "all" ? undefined : value })}>
+              href={assessmentHref({ q, sort: listQuery.sort, filter: value === "all" ? undefined : value })}>
               {label}
             </Link>
           ))}
@@ -110,9 +125,16 @@ export default function CandidateDirectory({ candidates, section, query }: {
               <li key={person.id}>
                 <Link className="staff-row" href={assessmentHref({ ...listQuery, candidate: person.id })}>
                   <span className="staff-person"><strong>{person.email}</strong><small>@{person.github_login}</small></span>
-                  <CandidateStatus candidate={person} />
-                  <span className="staff-task">{person.task_title ?? "Unclaimed"}</span>
-                  <span className="staff-reviewer">{person.lead_label ?? "Unassigned"}</span>
+                  <span className="staff-stage-cell">
+                    <CandidateStatus candidate={person} />
+                    {person.waiting_since && (person.attempt_state === "submitted" || person.attempt_state === "approved") && (
+                      <small className="staff-muted">{timeWaiting(person.waiting_since)} waiting · Since{" "}
+                        <time dateTime={person.waiting_since}>{new Date(person.waiting_since).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</time>
+                      </small>
+                    )}
+                  </span>
+                  <span className="staff-task"><span className="staff-cell-label">Assessment task</span>{person.task_title ?? "Unclaimed"}</span>
+                  <span className="staff-reviewer"><span className="staff-cell-label">Reviewer</span>{person.lead_label ?? "Unassigned"}</span>
                   <span className="staff-row-arrow" aria-hidden="true">→</span>
                 </Link>
               </li>

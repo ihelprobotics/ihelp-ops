@@ -10,7 +10,7 @@
 import { auth } from "@/auth";
 import { loadPerson } from "@/app/lib/person";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import Person from "@/app/person/view";
 
 export const dynamic = "force-dynamic";
@@ -38,16 +38,11 @@ export default async function MePage() {
     }
   }
 
-  if (view) return <Person view={view} self role={role} />;
+  if (view) return <Person view={view} self role={role} email={session?.user?.email} />;
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>Me</h1>
-          <Nav current="me" role={role} />
-        </div>
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="me" role={role} email={session?.user?.email} title="Me" />
       <div className="error">{error}</div>
       <style dangerouslySetInnerHTML={{ __html: PEOPLE_CSS }} />
     </main>

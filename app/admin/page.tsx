@@ -13,13 +13,20 @@ import { auth } from "@/auth";
 import { sql } from "@/lib/db";
 import { isAdmin, PERMISSIONS, ROLES } from "@/app/lib/roles";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import PersonRow, { type Person } from "./person-row";
+import AddPerson from "./add-person";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminPage() {
+export default async function AdminPage({ searchParams }: {
+  searchParams: Promise<{ q?: string; role?: string; status?: string }>;
+}) {
   const session = await auth();
+  const filters = await searchParams;
+  const query = typeof filters.q === "string" ? filters.q.trim().slice(0, 120) : "";
+  const roleFilter = ROLES.find((role) => role === filters.role) ?? "";
+  const statusFilter = filters.status === "active" || filters.status === "inactive" ? filters.status : "";
 
   // Read the role from the database rather than the session. A token lives for
   // days; a role granted this morning should work this morning.
@@ -41,6 +48,10 @@ export default async function AdminPage() {
     : [];
 
   const admins = people.filter((p) => p.active && isAdmin(p.role));
+  const visible = people.filter((person) =>
+    (!roleFilter || person.role === roleFilter) &&
+    (!statusFilter || person.active === (statusFilter === "active")) &&
+    [person.email, person.name, person.gh_login].some((field) => field?.toLowerCase().includes(query.toLowerCase()) || !query));
 
   // Read as the owner, like the rest of this page. The policy on role_change
   // lets an admin read everything and a person read their own; this page is
@@ -48,7 +59,7 @@ export default async function AdminPage() {
   const history = allowed
     ? await sql<{ changed: Record<string, { from: string | boolean | null; to: string | boolean | null }>; changed_at: string; subject: string | null; actor: string | null }[]>`
         select c.changed, c.changed_at,
-               s.name as subject, a.name as actor
+               coalesce(s.name, s.email) as subject, coalesce(a.name, a.email) as actor
           from role_change c
           join app_user s on s.id = c.subject_id
           join app_user a on a.id = c.actor_id
@@ -56,20 +67,9 @@ export default async function AdminPage() {
     : [];
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>Accounts and roles</h1>
-          <p className="sub">{allowed ? `${people.length} accounts · ${admins.length} can change roles` : "restricted"}</p>
-          <Nav current="admin" role={role} />
-        </div>
-        {me && (
-          <div className="who">
-            <b>{me.name}</b>
-            <span>{me.role}</span>
-          </div>
-        )}
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="admin" role={role} email={session?.user?.email} title="Accounts and roles"
+        description={allowed ? `${people.length} accounts · ${admins.length} can change roles` : "restricted"} />
 
       {!allowed && (
         <div className="notice">
@@ -85,15 +85,25 @@ export default async function AdminPage() {
         <>
           <section>
             <h2>People</h2>
+            <AddPerson />
+            <form className="row" role="search">
+              <label>Find a person <input type="search" name="q" defaultValue={query} maxLength={120} /></label>
+              <label>Role <select name="role" defaultValue={roleFilter}><option value="">All roles</option>
+                {ROLES.map((role) => <option key={role}>{role}</option>)}
+              </select></label>
+              <label>Account status <select name="status" defaultValue={statusFilter}>
+                <option value="">Any status</option><option value="active">Active</option><option value="inactive">Inactive</option>
+              </select></label>
+              <button type="submit">Apply filters</button>
+            </form>
             <div className="card">
-              {people.map((p) => (
+              {!visible.length && <p>No accounts match these filters.</p>}
+              {visible.map((p) => (
                 <PersonRow key={p.id} person={p} isSelf={p.id === me.id} />
               ))}
             </div>
             <p className="muted small">
-              An account appears here the first time somebody signs in with
-              Google. It starts as <code>member</code> on <code>week1</code> with
-              no GitHub login — which is a starting point, not a judgement.
+              Approve the email before the person signs in with Google. New accounts start at <code>week1</code>.
             </p>
             <p className="muted small">
               <b>The GitHub login is the one that matters.</b> Until it is set,

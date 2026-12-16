@@ -1,0 +1,52 @@
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#f5f5f7, #101917);
+  --surface: light-dark(#ffffff, #1b2825);
+  --sunken: light-dark(#fafafa, #15211f);
+  --line: light-dark(#e4e4e9, #384944);
+  --line-soft: light-dark(#efeff3, #2c3c37);
+  --ink: light-dark(#1d1d1f, #edf5f1);
+  --ink-2: light-dark(#6e6e73, #b6c6c0);
+  --ink-3: light-dark(#72757b, #98ada5);
+  --accent: light-dark(#12736c, #8ad9c6);
+  --accent-ink: light-dark(#0b534e, #a3ebd7);
+  --accent-bg: light-dark(#eaf4f2, #213f36);
+  --accent-border: light-dark(#c3dad5, #40685c);
+  --accent-solid: light-dark(#12736c, #18715f);
+  --accent-solid-hover: light-dark(#0b534e, #1c7a68);
+  --on-solid: #ffffff;
+  --nav-ground: light-dark(#e9edec, #22332e);
+  --evergreen: #173b37;
+  --evergreen-deep: #0d2b28;
+  --mint: #cbeadd;
+  --brand-ink: light-dark(#173b37, #cbeadd);
+  --amber: light-dark(#8a5a12, #efc07c);
+  --amber-bg: light-dark(#fdf4e6, #3d3223);
+  --danger: light-dark(#b3261e, #ffb4a9);
+  --danger-bg: light-dark(#fceeed, #442925);
+  --blue: light-dark(#254f79, #b1d5fa);
+  --blue-bg: light-dark(#e9f1fa, #283d53);
+  --shadow: 0 1px 2px #00000015;
+  --overlay-shadow: 0 12px 28px light-dark(#0d2b2826, #00000066);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+body {
+  background: var(--ground);
+  color: var(--ink);
+}
+
+.theme-preference {
+  display: grid;
+  gap: 5px;
+  color: var(--ink-2);
+  font-size: 13px;
+  text-align: start;
+}
+
+.theme-preference select {
+  width: 100%;
+  min-height: 44px;
+}
