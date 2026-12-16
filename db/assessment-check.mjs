@@ -26,7 +26,7 @@ const secret = randomBytes(32).toString("hex");
 const testKey = randomBytes(24).toString("hex");
 const subject = (name) => "assessment-google-" + email(name);
 const prefix = `assessment-${stamp}-%@example.com`;
-const taskIds = Array.from({ length: 8 }, () => randomUUID());
+const taskIds = Array.from({ length: 10 }, () => randomUUID());
 const fixture = Buffer.from("%PDF-1.4\nAssessment briefing\n");
 const objects = new Map();
 const signedUploads = new Map();
@@ -486,11 +486,33 @@ try {
   assert.match(revisedPage, /Revised briefing/);
   assert.match(revisedPage, /updated-brief.pdf/);
   await action("candidate-corrected", { action: "claim", taskId: editableId });
-  await action("lead", { ...revision, taskId: taskIds[5] });
+  assert.match(await (await request(`/assessments?section=tasks&task=${editableId}`, "lead")).text(), /Edit task/);
+  await action("lead", { ...revision, taskId: taskIds[5], title: "Outdated revision" });
+  await action("lead", { ...revision, taskId: taskIds[8], title: "Revised after claim", instructions: "Extra guidance for active work." });
+  await action("lead", { action: "publishTask", taskId: taskIds[8] });
   await action("lead", { action: "publishTask", taskId: taskIds[5] }, 409);
+  const [originalBrief] = await sql`select b.briefing_id, f.id as file_id
+    from assessment_original_briefing b join assessment_attempt a on a.id = b.attempt_id
+    join assessment_attachment f on f.task_id = b.briefing_id where a.task_id = ${editableId}`;
+  const updated = await (await request("/assessment", "candidate-corrected")).text();
+  assert.match(updated, /Revised after claim/);
+  assert.match(updated, /Extra guidance for active work/);
+  assert.match(updated, /Original briefing/);
+  assert.match(updated, /Read the revised instructions/);
+  assert.equal((await request("/api/assessment/attachments/" + originalBrief.file_id, "candidate-corrected")).status, 200);
+  assert.equal((await request("/api/assessment/attachments/" + originalBrief.file_id, "otherlead")).status, 200);
+  assert.equal((await request("/api/assessment/attachments/" + originalBrief.file_id, "member")).status, 403);
+  const secondEdit = await action("lead", { ...revision, taskId: taskIds[9], title: "Revised after claim",
+    files: [{ name: "latest-brief.pdf", size: fixture.length }] });
+  const latestFile = secondEdit.uploads[0];
+  assert.equal((await fetch(latestFile.url, { method: "PUT", body: fixture,
+    headers: { "content-type": latestFile.contentType } })).status, 200);
+  await action("lead", { action: "publishTask", taskId: taskIds[9] });
+  assert.equal((await request("/api/assessment/attachments/" + originalBrief.file_id, "candidate-corrected")).status, 200);
+  ok("staff can edit claimed tasks, and the original briefing and files remain available to the candidate and reviewer");
   await action("otherlead", { action: "archiveTask", taskId: editableId }, 404);
   await action("lead", { action: "archiveTask", taskId: editableId });
-  assert.match(await (await request("/assessment", "candidate-corrected")).text(), /Revised briefing/);
+  assert.match(await (await request("/assessment", "candidate-corrected")).text(), /Revised after claim/);
   await action("cto", { action: "reopenInvitation", candidateId: withdrawal.id });
   await action(winner, { action: "claim", taskId: editableId }, 409);
   await action("otherlead", { action: "restoreTask", taskId: editableId }, 404);
@@ -501,7 +523,8 @@ try {
   assert.equal(restoredTask.archived_at, null);
   const [restoredClaim] = await sql`select id from assessment_attempt where task_id = ${editableId} and state = 'claimed'`;
   await action("otherlead", { action: "release", attemptId: restoredClaim.id });
-  assert.match(await (await request("/assessment", winner)).text(), /Revised briefing/);
+  assert.match(await (await request("/assessment", winner)).text(), /Revised after claim/);
+  assert.equal((await request("/api/assessment/attachments/" + originalBrief.file_id, winner)).status, 404);
   await action("lead", { action: "deleteDraft", taskId: taskIds[5] });
   await action("lead", { action: "deleteDraft", taskId: taskIds[2] });
   const removedDrafts = await sql`select count(*)::int as n from assessment_task where id in (${taskIds[5]}, ${taskIds[2]})`;
@@ -658,8 +681,9 @@ try {
       await tx`delete from assessment_registration_change where candidate_id in (select id from assessment_candidate where email like ${prefix})`;
       await tx`delete from assessment_event where attempt_id in (select id from assessment_attempt where task_id in ${tx(taskIds)})`;
       await tx`delete from assessment_attempt where task_id in ${tx(taskIds)}`;
-      await tx`delete from assessment_attachment where task_id in ${tx(taskIds)}`;
-      await tx`delete from assessment_task where id in ${tx(taskIds)}`;
+      await tx`delete from assessment_attachment where task_id in (
+        select id from assessment_task where id in ${tx(taskIds)} or replaces_task_id in ${tx(taskIds)})`;
+      await tx`delete from assessment_task where id in ${tx(taskIds)} or replaces_task_id in ${tx(taskIds)}`;
       await tx`delete from role_change where subject_id in (select id from app_user where email like ${prefix})`;
       await tx`delete from assessment_candidate where email like ${prefix}`;
       await tx`delete from app_user where email like ${prefix}`;

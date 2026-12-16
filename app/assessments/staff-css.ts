@@ -3,13 +3,13 @@ import { ASSESSMENT_CSS } from "@/app/assessment/assessment-css";
 export const STAFF_ASSESSMENT_CSS = `
 ${ASSESSMENT_CSS}
 .staff-assessments {
-  --staff-evergreen: var(--evergreen);
+  --staff-evergreen: var(--brand-ink);
   --staff-evergreen-deep: var(--evergreen-deep);
   --staff-mint: var(--mint);
-  --staff-slate: #536362;
-  --staff-paper: #f5f8f7;
-  --staff-blue: #254f79;
-  --staff-blue-bg: #e9f1fa;
+  --staff-slate: var(--ink-2);
+  --staff-paper: var(--sunken);
+  --staff-blue: var(--blue);
+  --staff-blue-bg: var(--blue-bg);
   max-width: 1260px;
   padding: 22px 28px 72px;
 }
@@ -28,14 +28,15 @@ ${ASSESSMENT_CSS}
   background: var(--surface); color: var(--staff-evergreen); font-weight: 650; text-decoration: none;
 }
 .staff-assessments .staff-button:hover { background: var(--staff-paper); }
-.staff-assessments .staff-button.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.staff-assessments .staff-button.primary { background: var(--accent-solid); color: var(--on-solid); border-color: var(--accent-solid); }
+.staff-assessments .staff-button.primary:hover { background: var(--accent-solid-hover); }
 .staff-task-actions { margin-top: 20px; padding: 16px; border: 1px solid var(--line);
   border-radius: var(--radius); background: var(--staff-paper); }
 .staff-assessments .staff-task-actions h3 { margin: 0 0 8px; }
 .staff-assessments label.staff-confirm-archive { display: inline-flex; justify-self: start; gap: 10px; cursor: pointer; }
 .staff-confirm-archive input { margin: 0; width: 18px; height: 18px; flex: none; }
 .staff-assessments .portal-hero .primary { background: var(--staff-mint); color: var(--staff-evergreen-deep); border-color: var(--staff-mint); flex: none; }
-.staff-assessments .portal-hero .primary:focus-visible { outline-color: var(--surface); }
+.staff-assessments .portal-hero .primary:focus-visible { outline-color: var(--on-solid); }
 .staff-sections { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin: 15px 0 22px; }
 .staff-sections a {
   display: flex; align-items: center; padding: 10px 2px; min-height: 46px; color: var(--staff-slate);

@@ -25,6 +25,7 @@ export default function TaskLibrary({ tasks, owner, selectedId, composing, draft
       <section className="staff-panel staff-inner staff-publisher">
         <Link className="staff-back" href={library}>← Task library</Link>
         <h2>{draft ? draft.title : revision ? "Edit assessment task" : "Publish an assessment task"}</h2>
+        {revision && <p>Current claimants will see the updated briefing. Their original briefing is kept in Assessment history.</p>}
         <AssessmentPublisher existing={draft} revision={revision} />
       </section>
     );

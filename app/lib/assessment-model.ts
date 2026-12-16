@@ -40,6 +40,7 @@ export type AssessmentHistoryEntry = {
   title: string;
   state: AttemptState;
   events: AssessmentEvent[];
+  originalBriefing?: AssessmentCard;
 };
 
 export type CandidateState = "invited" | "confirmed" | "declined" | "withdrawn";

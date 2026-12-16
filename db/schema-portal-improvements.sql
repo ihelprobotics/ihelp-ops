@@ -92,6 +92,38 @@ alter table assessment_task add column if not exists archived_at timestamptz;
 alter table assessment_task add column if not exists revised_at timestamptz;
 alter table assessment_task add column if not exists replaces_task_id uuid references assessment_task(id);
 alter table assessment_attachment add column if not exists object_task_id uuid;
+alter table assessment_attachment add column if not exists object_attachment_id uuid;
+
+create table if not exists assessment_original_briefing (
+  attempt_id uuid primary key references assessment_attempt(id) on delete cascade,
+  briefing_id uuid not null references assessment_task(id)
+);
+alter table assessment_original_briefing enable row level security;
+grant select on assessment_original_briefing to authenticated;
+create index if not exists assessment_original_briefing_task_idx on assessment_original_briefing(briefing_id);
+
+create or replace function assessment_reads_briefing(attempt uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (
+    select 1 from assessment_attempt a join assessment_candidate c on c.id = a.candidate_id
+    where a.id = attempt and (assessment_reviews(c.id)
+      or (c.id = app_current_user() and assessment_active_candidate())
+      or (c.state = 'confirmed' and c.member_id = app_current_user() and exists (
+        select 1 from app_user u where u.id = c.member_id and u.active and u.role = app_current_role()
+      ))
+    )
+  )
+$$;
+create or replace function assessment_original_briefing_visible(briefing uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (select 1 from assessment_original_briefing b where b.briefing_id = briefing
+    and assessment_reads_briefing(b.attempt_id))
+$$;
+revoke all on function assessment_reads_briefing(uuid), assessment_original_briefing_visible(uuid) from public;
+grant execute on function assessment_reads_briefing(uuid), assessment_original_briefing_visible(uuid) to authenticated;
+drop policy if exists assessment_original_briefing_read on assessment_original_briefing;
+create policy assessment_original_briefing_read on assessment_original_briefing for select
+  using (assessment_reads_briefing(attempt_id));
 
 create or replace function assessment_manages_task(creator uuid) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
@@ -105,7 +137,6 @@ language sql stable security definer set search_path = public, pg_temp as $$
     select 1 from assessment_task t where t.id = task and t.published_at is not null
       and t.archived_at is null and t.replaces_task_id is null
       and assessment_manages_task(t.created_by)
-      and not exists (select 1 from assessment_attempt a where a.task_id = task)
   )
 $$;
 
@@ -130,6 +161,8 @@ returns uuid language plpgsql security definer set search_path = public, pg_temp
 declare
   original assessment_task%rowtype;
   draft assessment_task%rowtype;
+  briefing uuid;
+  replacing_files boolean;
 begin
   perform pg_advisory_xact_lock(hashtextextended(target::text, 0));
   select * into original from assessment_task where id = target for update;
@@ -155,11 +188,26 @@ begin
   if original.revised_at > draft.created_at then
     raise exception using errcode = '40001', message = 'This task was revised after the draft was created.';
   end if;
-  if exists (select 1 from assessment_attempt where task_id = target) then
-    raise exception using errcode = '23514', message = 'A candidate already claimed this task. Archive it and publish a revised task.';
+  replacing_files := exists (select 1 from assessment_attachment where task_id = revision);
+  if exists (select 1 from assessment_attempt a where a.task_id = target
+    and not exists (select 1 from assessment_original_briefing b where b.attempt_id = a.id)) then
+    briefing := gen_random_uuid();
+    insert into assessment_task (id, title, instructions, created_by, published_at, replaces_task_id)
+      values (briefing, original.title, original.instructions, original.created_by, original.published_at, target);
+    insert into assessment_original_briefing (attempt_id, briefing_id)
+      select id, briefing from assessment_attempt where task_id = target on conflict (attempt_id) do nothing;
+    if replacing_files then
+      update assessment_attachment set object_task_id = coalesce(object_task_id, target), task_id = briefing
+      where task_id = target;
+    else
+      insert into assessment_attachment (task_id, position, filename, content_type, size_bytes, object_task_id, object_attachment_id)
+        select briefing, position, filename, content_type, size_bytes,
+          coalesce(object_task_id, target), coalesce(object_attachment_id, id)
+        from assessment_attachment where task_id = target;
+    end if;
   end if;
   update assessment_task set title = draft.title, instructions = draft.instructions, revised_at = clock_timestamp() where id = target;
-  if exists (select 1 from assessment_attachment where task_id = revision) then
+  if replacing_files then
     delete from assessment_attachment where task_id = target;
     update assessment_attachment set object_task_id = revision, task_id = target where task_id = revision;
   end if;
@@ -186,7 +234,7 @@ drop policy if exists assessment_task_read on assessment_task;
 create policy assessment_task_read on assessment_task for select using (
   (assessment_staff_role() is not null and (
     (published_at is not null and replaces_task_id is null) or assessment_manages_task(created_by)
-  )) or assessment_task_visible(id)
+  )) or assessment_task_visible(id) or assessment_original_briefing_visible(id)
 );
 
 revoke all on function assessment_manages_task(uuid), assessment_task_can_edit(uuid), assessment_manage_published(uuid, text, uuid),

@@ -408,7 +408,7 @@ export default function Dashboard() {
         .meta { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
 
         .take {
-          flex: none; background: var(--accent); color: #fff; border: 0;
+          flex: none; background: var(--accent-solid); color: var(--on-solid); border: 0;
           border-radius: 100px; padding: 7px 14px; min-height: 34px;
           font-size: 13px; font-weight: 600; cursor: pointer;
           transition: background .15s ease, transform .1s ease;

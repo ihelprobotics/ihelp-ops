@@ -25,39 +25,12 @@
 //   Motion is 150ms and only on things you pressed, and it stops entirely when
 //   the reader has asked for less of it.
 //
-// The palette commits to light. This product had a dark terminal look; the
-// team asked for the opposite, so it is one well-made theme rather than two
-// half-made ones — every surface and every colour is painted explicitly.
+// The shared colors live in theme.css.
 
 export const BASE_CSS = `
   :root {
-    --ground:     #F5F5F7;
-    --surface:    #FFFFFF;
-    --sunken:     #FAFAFA;
-    --line:       #E4E4E9;
-    --line-soft:  #EFEFF3;
-
-    --ink:        #1D1D1F;
-    --ink-2:      #6E6E73;
-    --ink-3:      #A0A0A6;
-
-    /* Deep teal. The dark product was teal; this is the same idea grown up —
-       enough contrast to sit on white as a link, quiet enough not to shout. */
-    --accent:     #12736C;
-    --accent-ink: #0B534E;
-    --accent-bg:  #EAF4F2;
-    --evergreen: #173b37;
-    --evergreen-deep: #0d2b28;
-    --mint: #cbeadd;
-
-    --amber:      #8A5A12;
-    --amber-bg:   #FDF4E6;
-    --danger:     #B3261E;
-    --danger-bg:  #FCEEED;
-
     --radius:     12px;
     --radius-sm:  9px;
-    --shadow:     0 1px 2px rgba(0,0,0,.04), 0 1px 1px rgba(0,0,0,.03);
 
     --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
             "Helvetica Neue", Arial, sans-serif;
@@ -112,11 +85,11 @@ export const BASE_CSS = `
   .portal-site-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     position: relative; align-items: center;
     gap: 20px; margin-bottom: 18px; min-height: 44px; }
-  .portal-wordmark { color: var(--evergreen); font-size: 19px; font-weight: 750;
+  .portal-wordmark { color: var(--brand-ink); font-size: 19px; font-weight: 750;
     letter-spacing: -.035em; white-space: nowrap; }
   .portal-hero { display: flex; align-items: center; justify-content: space-between; gap: 20px;
     padding: 28px 32px; border-radius: 16px;
-    background: linear-gradient(108deg, var(--evergreen), var(--evergreen-deep)); color: var(--surface); }
+    background: linear-gradient(108deg, var(--evergreen), var(--evergreen-deep)); color: var(--on-solid); }
   .portal-heading { min-width: 0; overflow-wrap: anywhere; }
   .portal-hero h1 { font-size: clamp(29px, 4vw, 42px); line-height: 1.12; margin: 0; }
   .portal-hero .portal-description { margin: 8px 0 0; color: var(--mint); }
@@ -133,16 +106,16 @@ export const BASE_CSS = `
   .nav-with-account { display: contents; }
   .portal-site-row > .account-menu, .nav-with-account > .account-menu { grid-column: 3; justify-self: end; }
   .portal-desktop-nav { display: flex; align-items: center; gap: 2px; padding: 4px;
-    background: #e9edec; border-radius: 12px; }
+    background: var(--nav-ground); border-radius: 12px; }
   .portal-desktop-nav a, .mobile-nav-links a { display: flex; align-items: center; min-height: 44px;
-    padding: 6px 10px; border-radius: 8px; color: var(--evergreen); font-size: 13px; font-weight: 600; }
+    padding: 6px 10px; border-radius: 8px; color: var(--brand-ink); font-size: 13px; font-weight: 600; }
   .portal-desktop-nav a { white-space: nowrap; }
   .portal-desktop-nav a:hover, .mobile-nav-links a:hover { background: var(--surface); text-decoration: none; }
   .portal-desktop-nav a[aria-current], .mobile-nav-links a[aria-current] { background: var(--accent-bg);
-    color: var(--accent-ink); box-shadow: inset 0 0 0 1px #c3dad5; }
+    color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent-border); }
   .portal-menu-trigger { display: flex; align-items: center; gap: 8px; min-height: 44px;
     padding: 6px 10px; list-style: none; cursor: pointer; border: 1px solid var(--line);
-    border-radius: 10px; background: var(--surface); color: var(--evergreen); font-size: 13px; font-weight: 650; }
+    border-radius: 10px; background: var(--surface); color: var(--brand-ink); font-size: 13px; font-weight: 650; }
   .portal-menu-trigger::-webkit-details-marker { display: none; }
   .portal-menu-trigger:hover, details[open] > .portal-menu-trigger { background: var(--accent-bg); }
   .menu-chevron { width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
@@ -153,13 +126,14 @@ export const BASE_CSS = `
     border-radius: 50%; background: var(--mint); color: var(--evergreen-deep); }
   .account-content, .mobile-nav-links { position: absolute; z-index: 10; inset-block-start: calc(100% + 8px);
     inset-inline-end: 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px;
-    background: var(--surface); color: var(--ink); box-shadow: 0 12px 28px #0d2b2826; }
+    background: var(--surface); color: var(--ink); box-shadow: var(--overlay-shadow); }
   .account-content { width: max-content; min-width: 220px; max-width: min(290px, calc(100vw - 28px)); }
   .account-identity { display: grid; justify-items: start; gap: 6px; padding: 4px 3px 12px;
     overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
   .account-role { border-radius: 99px; padding: 2px 8px; color: var(--accent-ink);
     background: var(--accent-bg); font-size: 12px; }
   .account-content form { margin: 8px 0 0; }
+  .account-content .theme-preference { margin-top: 10px; }
   .account-menu .account-sign-out { display: flex; align-items: center; justify-content: space-between; gap: 8px;
     width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--accent-bg);
     border-radius: 8px; color: var(--accent-ink); background: var(--accent-bg); font: inherit;
@@ -243,11 +217,11 @@ export const BASE_CSS = `
   button { font-family: inherit; }
 
   .go {
-    background: var(--accent); color: #fff; border: 0; border-radius: var(--radius-sm);
+    background: var(--accent-solid); color: var(--on-solid); border: 0; border-radius: var(--radius-sm);
     padding: 10px 18px; min-height: 40px; font-size: 15px; font-weight: 600;
     cursor: pointer; letter-spacing: -.01em; transition: background .15s ease, transform .1s ease;
   }
-  .go:hover:not(:disabled) { background: var(--accent-ink); }
+  .go:hover:not(:disabled) { background: var(--accent-solid-hover); }
   .go:active:not(:disabled) { transform: scale(.98); }
   .go:disabled { opacity: .4; cursor: not-allowed; }
 
@@ -357,7 +331,7 @@ export const BASE_CSS = `
   .msg .body strong { font-weight: 600; }
 
   .msg.user .body {
-    background: var(--accent); color: #fff; border-bottom-right-radius: 5px;
+    background: var(--accent-solid); color: var(--on-solid); border-bottom-right-radius: 5px;
   }
   .msg.assistant .body {
     background: var(--sunken); color: var(--ink); border-bottom-left-radius: 5px;

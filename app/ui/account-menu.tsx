@@ -1,4 +1,5 @@
 import { endSession } from "@/app/lib/sign-out";
+import ThemePreference from "./theme-preference";
 
 export default function AccountMenu({ email, role }: { email?: string | null; role: string }) {
   if (!email) return null;
@@ -16,6 +17,7 @@ export default function AccountMenu({ email, role }: { email?: string | null; ro
           <strong>{email}</strong>
           {roleName && <span className="account-role">{roleName}</span>}
         </div>
+        <ThemePreference />
         <form action={endSession}>
           <button type="submit" className="account-sign-out">Sign out <span aria-hidden="true">↗</span></button>
         </form>

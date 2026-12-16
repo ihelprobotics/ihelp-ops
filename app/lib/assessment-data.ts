@@ -3,8 +3,25 @@ import { withUser } from "@/lib/db";
 import { isAdmin } from "./roles";
 import type { AssessmentActor, AssessmentAttempt, AssessmentCandidate, AssessmentCard, AssessmentHistoryEntry } from "./assessment-model";
 
-function ownHistory(tx: TransactionSql) {
-  return tx<AssessmentHistoryEntry[]>`select * from assessment_own_history()`;
+async function attachOriginalBriefings(tx: TransactionSql, history: AssessmentHistoryEntry[]) {
+  if (!history.length) return history;
+  const briefings = await tx<(AssessmentCard & { attempt_id: string })[]>`
+    select b.attempt_id, t.id, t.title, t.instructions, coalesce(jsonb_agg(jsonb_build_object(
+      'id', f.id, 'filename', f.filename, 'size_bytes', f.size_bytes, 'content_type', f.content_type
+    ) order by f.position) filter (where f.id is not null), '[]'::jsonb) as files
+    from assessment_original_briefing b join assessment_task t on t.id = b.briefing_id
+    left join assessment_attachment f on f.task_id = t.id
+    where b.attempt_id in ${tx(history.map((entry) => entry.id))}
+    group by b.attempt_id, t.id`;
+  const byAttempt = new Map(briefings.map((briefing) => [briefing.attempt_id, briefing]));
+  return history.map((entry) => {
+    const originalBriefing = byAttempt.get(entry.id);
+    return originalBriefing ? { ...entry, title: originalBriefing.title, originalBriefing } : entry;
+  });
+}
+
+async function ownHistory(tx: TransactionSql) {
+  return attachOriginalBriefings(tx, await tx<AssessmentHistoryEntry[]>`select * from assessment_own_history()`);
 }
 
 export function assessmentHistory(actor: AssessmentActor) {
@@ -112,7 +129,7 @@ export function assessmentCandidateDirectory(actor: AssessmentActor, candidateId
     const candidate = candidateId && candidates.find((person) => person.id === candidateId);
     if (!candidate) return { candidates, detail: null };
     const task = candidate.task_id ? (await publishedCards(tx, candidate.task_id))[0] : undefined;
-    const history = await staffAssessmentHistory(tx, candidate.id);
+    const history = await attachOriginalBriefings(tx, await staffAssessmentHistory(tx, candidate.id));
     const changes = await tx<{ id: string; operation: string; created_at: string; actor: string | null }[]>`
       select h.id::text, h.operation, h.created_at, coalesce(u.name, u.email) as actor
       from assessment_registration_change h left join app_user u on u.id = h.actor_id

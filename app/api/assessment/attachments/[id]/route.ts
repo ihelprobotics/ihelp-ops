@@ -2,12 +2,16 @@ import { auth } from "@/auth";
 import { assessmentCandidateActor, assessmentStaffActor } from "@/app/lib/assessment-actors";
 import { assessmentAttachment } from "@/app/lib/assessment-cards";
 import { assessmentErrorResponse } from "@/app/lib/assessment-response";
+import { canManageAssessments } from "@/app/lib/roles";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await auth();
-    const actor = session?.user.access === "assessment" ? assessmentCandidateActor(session) : assessmentStaffActor(session);
     const { id } = await params;
+    if (session?.user.access === "dashboard" && session.user.id && session.user.role && !canManageAssessments(session.user.role)) {
+      return await assessmentAttachment({ id: session.user.id, role: session.user.role }, id, true);
+    }
+    const actor = session?.user.access === "assessment" ? assessmentCandidateActor(session) : assessmentStaffActor(session);
     return await assessmentAttachment(actor, id);
   } catch (error) {
     return assessmentErrorResponse(error);

@@ -47,7 +47,8 @@ export default async function AssessmentPage() {
   const { cards, attempt, history, reviewer } = await assessmentWorkspace(assessmentCandidateActor(session));
   const current = cards.find((card) => card.id === attempt?.task_id);
   const available = cards.filter((card) => card.id !== current?.id);
-  const events = history.find((entry) => entry.id === attempt?.id)?.events;
+  const currentHistory = history.find((entry) => entry.id === attempt?.id);
+  const events = currentHistory?.events;
   const incompleteAssessment = attempt && (!current || !events?.length);
   const submitted = events?.find((event) => event.kind === "submitted");
   const feedback = events?.find((event) => event.kind === "changes_requested");
@@ -72,6 +73,9 @@ export default async function AssessmentPage() {
       {attempt && current && !incompleteAssessment && (
         <section aria-label="Your assessment">
           <h2>Your assessment</h2>
+          {currentHistory?.originalBriefing && <p className="notice" role="status">
+            Staff updated the task briefing. Your original briefing is saved in <a href="#assessment-history">Assessment history</a>.
+          </p>}
           <AssessmentTaskCard card={current}>
                 <div className="action-divider">
                   <p className="status">{STATUS[attempt.state]}</p>
@@ -111,7 +115,7 @@ export default async function AssessmentPage() {
           </div>
         </section>
       )}
-      <AssessmentHistory entries={history} />
+      <div id="assessment-history"><AssessmentHistory entries={history} /></div>
       <style dangerouslySetInnerHTML={{ __html: ASSESSMENT_CSS }} />
     </main>
   );

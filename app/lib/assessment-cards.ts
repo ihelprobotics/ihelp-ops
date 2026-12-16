@@ -170,17 +170,19 @@ export async function deleteAssessmentDraft(actor: AssessmentActor, rawId: unkno
   });
 }
 
-export async function assessmentAttachment(actor: AssessmentActor, rawId: string) {
+export async function assessmentAttachment(actor: AssessmentActor, rawId: string, originalOnly = false) {
   const id = assessmentUuid(rawId, "attachment");
   const file = await withUser(actor.id, actor.role, async (tx) => {
-    const [attachment] = await tx<{ task_id: string; filename: string }[]>`
-      select coalesce(f.object_task_id, f.task_id) as task_id, f.filename
+    const [attachment] = await tx<{ task_id: string; object_id: string; filename: string }[]>`
+      select coalesce(f.object_task_id, f.task_id) as task_id,
+        coalesce(f.object_attachment_id, f.id) as object_id, f.filename
       from assessment_attachment f join assessment_task t on t.id = f.task_id
-       where f.id = ${id} and t.published_at is not null and t.replaces_task_id is null`;
+       where f.id = ${id} and t.published_at is not null
+         and ((not ${originalOnly} and t.replaces_task_id is null) or assessment_original_briefing_visible(t.id))`;
     return attachment;
   });
-  if (!file) throw new AssessmentError("This attachment is unavailable to you. Refresh the assessment workspace.", 404);
-  const object = await openAssessmentFile(`${file.task_id}/${id}`);
+  if (!file) throw new AssessmentError("This attachment is unavailable to you. Refresh the assessment workspace.", originalOnly ? 403 : 404);
+  const object = await openAssessmentFile(`${file.task_id}/${file.object_id}`);
   const filename = encodeURIComponent(file.filename).replace(/[!'()*]/g, (char) => "%" + char.charCodeAt(0).toString(16));
   return new Response(object.body, {
     headers: {

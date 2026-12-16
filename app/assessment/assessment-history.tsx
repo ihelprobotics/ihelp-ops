@@ -1,4 +1,5 @@
 import type { AssessmentHistoryEntry } from "@/app/lib/assessment-model";
+import { AssessmentAttachments } from "./assessment-card";
 
 const EVENTS = {
   claimed: "Task claimed",
@@ -16,6 +17,11 @@ export default function AssessmentHistory({ entries }: { entries: AssessmentHist
       {entries.map((entry) => (
         <details key={entry.id} className="card">
           <summary>{entry.title}</summary>
+          {entry.originalBriefing && <>
+            <h3>Original briefing</h3>
+            <p className="description">{entry.originalBriefing.instructions}</p>
+            <AssessmentAttachments files={entry.originalBriefing.files} />
+          </>}
           <ul>
             {entry.events.map((event) => (
               <li key={event.id}>

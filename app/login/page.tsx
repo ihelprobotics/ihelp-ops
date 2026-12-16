@@ -6,6 +6,7 @@
 
 import { signIn } from "@/auth";
 import { BASE_CSS } from "@/app/ui/base-css";
+import ThemePreference from "@/app/ui/theme-preference";
 
 /**
  * What a failed sign-in is allowed to say.
@@ -85,6 +86,7 @@ export default async function Login({
         <p className="foot">
           Use the Google account with the email address staff approved for you.
         </p>
+        <ThemePreference />
       </div>
 
       <style dangerouslySetInnerHTML={{ __html: LOGIN_CSS }} />
@@ -117,4 +119,5 @@ ${BASE_CSS}
     color: var(--ink-3); font-size: 13px; line-height: 1.45;
     margin: 20px 0 0; text-wrap: balance;
   }
+  .panel .theme-preference { margin: 18px auto 0; max-width: 160px; }
 `;
