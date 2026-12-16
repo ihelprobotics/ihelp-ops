@@ -34,18 +34,25 @@ export default function TaskLibrary({ tasks, owner, selectedId, composing, draft
       <section className="staff-panel staff-inner">
         <Link className="staff-back" href={library}>← Task library</Link>
         <h2>{selected.title}</h2>
-        {selected.archived_at && <p role="status">Archived. Existing candidates can finish their work.</p>}
         {owner && <p>Claimed by <Link href={assessmentHref({ candidate: owner.id })}>{owner.email}</Link></p>}
         <p className="description">{selected.instructions}</p>
         <h3>Briefing files</h3>
         <AssessmentAttachments files={selected.files} />
         {canEdit && <Link className="staff-button" href={assessmentHref({ section: "tasks", task: selected.id, edit: "1" })}>Edit task</Link>}
-        {canManage && !selected.archived_at && (
-          <AssessmentAction action="archiveTask" values={{ taskId: selected.id }}
+        {(canManage || selected.archived_at) && <section className="staff-task-actions" aria-labelledby="task-availability">
+          <h3 id="task-availability">Task availability</h3>
+          {selected.archived_at ? <>
+            <p role="status">Archived. Existing claims, submissions and files are kept.</p>
+            {canManage && <AssessmentAction action="restoreTask" values={{ taskId: selected.id }}
+              label="Restore task" success="Task restored." secondary />}
+          </> : <AssessmentAction action="archiveTask" values={{ taskId: selected.id }}
             label="Archive task" success="Task archived. Current claims are retained." secondary>
-            <label><input type="checkbox" required /> Remove this task from future claims</label>
-          </AssessmentAction>
-        )}
+            <label className="check staff-confirm-archive">
+              <input type="checkbox" required />
+              <span>Remove this task from future claims</span>
+            </label>
+          </AssessmentAction>}
+        </section>}
       </section>
     );
   }

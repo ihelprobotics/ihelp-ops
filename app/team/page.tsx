@@ -9,7 +9,7 @@ import Link from "next/link";
 import { auth } from "@/auth";
 import { loadTeam } from "@/app/lib/people";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import { upcomingLeave } from "@/app/lib/upcoming-leave";
 import Upcoming from "@/app/leave/upcoming";
 
@@ -43,20 +43,9 @@ export default async function TeamPage({ searchParams }: {
     ) })).filter((pod) => pod.members.length) ?? [];
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>Team</h1>
-          <p className="sub">{team?.repos.length ? team.repos.join(" · ") : "no repositories configured"}</p>
-          <Nav current="team" role={role} email={session?.user?.email} />
-        </div>
-        {session?.user && (
-          <div className="who">
-            <b>{session.user.name}</b>
-            <span>{session.user.login ? `@${session.user.login}` : "GitHub not linked"}</span>
-          </div>
-        )}
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="team" role={role} email={session?.user?.email} title="Team"
+        description={team?.repos.length ? team.repos.join(" · ") : "no repositories configured"} />
 
       {error && <div className="error">{error}</div>}
 

@@ -219,17 +219,27 @@ const launcher = createServer(async (req, res) => {
 
 async function seed(client) {
   await client.query("create role authenticated nologin");
+  await client.query(`grant usage on schema public to authenticated;
+    alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+    alter default privileges in schema public grant usage, select on sequences to authenticated`);
   for (const filename of [
     "schema.sql", "schema-people.sql", "schema-people-growth.sql", "schema-note-access.sql",
     "schema-leave-rls.sql", "schema-ledger-rls.sql", "schema-role-audit.sql", "schema-chat.sql",
     "schema-constraints.sql", "schema-assessment.sql", "schema-portal-improvements.sql",
   ]) await client.query(await readFile(join(project, "db", filename), "utf8"));
-  await client.query("grant usage on schema public to authenticated; grant select, insert, update, delete on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated");
   const staff = identities.staff;
   const staffId = (await client.query(
     "insert into app_user (email, name, role, agent_tier, gh_login, google_identity_sub) values ($1,$2,'cto','full','demo-morgan',$3) returning id",
     [staff.email, staff.name, staff.subject],
   )).rows[0].id;
+  const archivedChat = (await client.query(
+    "insert into chat_thread (user_id, repo, issue_number, agent, archived_at) values ($1, 'assessment-fixture/board', 1, 'scribe', now()) returning id",
+    [staffId],
+  )).rows[0].id;
+  await client.query(
+    "insert into chat_message (thread_id, role, content) values ($1, 'user', 'What should we check before handing off this task?'), ($1, 'assistant', 'Summarize what changed and link the pull request and test results.')",
+    [archivedChat],
+  );
   for (let index = 1; index <= 21; index++) {
     const email = "candidate-" + String(index).padStart(2, "0") + "@example.test";
     await client.query(

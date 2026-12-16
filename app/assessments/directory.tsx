@@ -38,6 +38,14 @@ const FILTERS = [
   ["closed", "Closed"],
 ] as const;
 
+function timeWaiting(since: string) {
+  const hours = Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 3_600_000));
+  if (hours < 1) return "Under an hour";
+  if (hours < 24) return hours === 1 ? "1 hour" : `${hours} hours`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
 export function candidateDirectory(candidates: AssessmentCandidate[], section: string, query: AssessmentQuery) {
   const assignments = section === "assignments";
   const scope = assignments
@@ -117,14 +125,16 @@ export default function CandidateDirectory({ candidates, section, query }: {
               <li key={person.id}>
                 <Link className="staff-row" href={assessmentHref({ ...listQuery, candidate: person.id })}>
                   <span className="staff-person"><strong>{person.email}</strong><small>@{person.github_login}</small></span>
-                  <span>
+                  <span className="staff-stage-cell">
                     <CandidateStatus candidate={person} />
                     {person.waiting_since && (person.attempt_state === "submitted" || person.attempt_state === "approved") && (
-                      <small className="staff-muted">Since {new Date(person.waiting_since).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</small>
+                      <small className="staff-muted">{timeWaiting(person.waiting_since)} waiting · Since{" "}
+                        <time dateTime={person.waiting_since}>{new Date(person.waiting_since).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</time>
+                      </small>
                     )}
                   </span>
-                  <span className="staff-task">{person.task_title ?? "Unclaimed"}</span>
-                  <span className="staff-reviewer">{person.lead_label ?? "Unassigned"}</span>
+                  <span className="staff-task"><span className="staff-cell-label">Assessment task</span>{person.task_title ?? "Unclaimed"}</span>
+                  <span className="staff-reviewer"><span className="staff-cell-label">Reviewer</span>{person.lead_label ?? "Unassigned"}</span>
                   <span className="staff-row-arrow" aria-hidden="true">→</span>
                 </Link>
               </li>

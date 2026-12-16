@@ -19,7 +19,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
-import AccountMenu from "@/app/ui/account-menu";
+import PortalHeader from "@/app/ui/portal-header";
 import { loadTask } from "@/app/lib/task";
 import { repoFromPath } from "@/app/lib/repos";
 import { assignsOthers } from "@/app/lib/assign";
@@ -36,9 +36,10 @@ import { loadChatPage, type ChatPage } from "@/app/lib/chat-page";
 export const dynamic = "force-dynamic";
 
 export default async function TaskPage({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ owner: string; name: string; number: string }>;
+  searchParams: Promise<{ agent?: string }>;
 }) {
   const p = await params;
   const n = Number(p.number);
@@ -92,10 +93,12 @@ export default async function TaskPage({
   if (session?.user?.id && repo && task) {
     const viewer = { id: session.user.id, role: session.user.role ?? "member" };
     try {
-      const [thread] = await withUser(viewer.id, viewer.role, (tx) => tx<{ agent: string }[]>`
-        select agent from chat_thread where user_id = ${viewer.id} and repo = ${repo} and issue_number = ${n}
-        order by created_at desc limit 1`);
-      if (thread) chatHistory = await loadChatPage(viewer, repo, n, thread.agent);
+      const requestedAgent = (await searchParams).agent;
+      const agent = requestedAgent && CHAT_AGENTS.includes(requestedAgent) ? requestedAgent
+        : (await withUser(viewer.id, viewer.role, (tx) => tx<{ agent: string }[]>`
+          select agent from chat_thread where user_id = ${viewer.id} and repo = ${repo} and issue_number = ${n}
+          order by created_at desc limit 1`))[0]?.agent;
+      if (agent) chatHistory = await loadChatPage(viewer, repo, n, agent);
     } catch (cause) {
       console.error("Could not read the task conversation", cause);
       chatError = "Your conversation could not be loaded. Reload the task to try again.";
@@ -103,21 +106,11 @@ export default async function TaskPage({
   }
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <Link className="back muted" href="/">&larr; Board</Link>
-          <h1>{task ? `#${task.number} ${task.issue.title}` : `#${n}`}</h1>
-          <p className="sub">{repo ?? `${p.owner}/${p.name}`}</p>
-        </div>
-        {task && (
-          <div className="who">
-            <b className="pct">{task.progress}%</b>
-            <span>{task.stage}</span>
-          </div>
-        )}
-        <AccountMenu email={session?.user?.email} role={session?.user?.role ?? ""} />
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="board" email={session?.user?.email} role={session?.user?.role ?? ""} title={task ? `#${task.number} ${task.issue.title}` : `#${n}`}
+        description={repo ?? `${p.owner}/${p.name}`}
+        back={<Link className="portal-back" href="/">&larr; Board</Link>}
+        actions={task && <span className="portal-hero-badge">{task.progress}% complete · {task.stage}</span>} />
 
       {error && <div className="error">{error}</div>}
 
@@ -137,8 +130,14 @@ export default async function TaskPage({
                 : <p>@{task.issue.assignee} can start a task branch.</p>}
             <a href={task.issue.url}>GitHub issue</a>{" "}
             {task.pr?.state === "open" && <>
-              <a href={`${task.issue.url.replace(/\/issues\/\d+$/, "")}/pull/${task.pr.number}`}>Pull request</a>{" "}
-              <a href={`${task.issue.url.replace(/\/issues\/\d+$/, "")}/pull/${task.pr.number}/checks`}>Checks</a>
+              <a href={task.pr.url}>Pull request</a>{" "}
+              <a href={`${task.pr.url}/checks`}>All checks</a>
+              {!!task.pr.failedChecks.length && <ul aria-label="Failed checks">
+                {task.pr.failedChecks.map((check) => <li key={check.id}>
+                  {check.url ? <a href={check.url}>{check.name}</a> : check.name}
+                  {" · "}{check.conclusion.replaceAll("_", " ")}
+                </li>)}
+              </ul>}
             </>}
           </section>
           <div className="bar" style={{ marginTop: 16 }}><i style={{ width: `${task.progress}%` }} /></div>
@@ -192,11 +191,12 @@ export default async function TaskPage({
             </div>
           </section>
 
-          <section>
+          <section id="talk-to-agent">
             <h2>Ask an agent</h2>
             <div className="card">
               {chatError && <p role="alert">{chatError}</p>}
               <Chat
+                key={`${repo}#${task.number}/${chatHistory.agent}`}
                 owner={p.owner}
                 name={p.name}
                 issue={task.number}

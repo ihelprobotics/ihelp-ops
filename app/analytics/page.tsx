@@ -15,7 +15,7 @@ import { loadAnalytics, STALL_DAYS } from "@/app/lib/analytics";
 import { repos } from "@/app/lib/repos";
 import { stageLabel } from "@/app/lib/progress";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 
 export const dynamic = "force-dynamic";
 
@@ -43,20 +43,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   }
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>Analytics</h1>
-          <p className="sub">{list.length ? list.join(" · ") : "no repositories configured"}</p>
-          <Nav current="analytics" role={role} email={session?.user?.email} />
-        </div>
-        {session?.user && (
-          <div className="who">
-            <b>{session.user.name}</b>
-            <span>{a ? `${a.spend.runs} agent runs · ${usd(a.spend.total)}` : ""}</span>
-          </div>
-        )}
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="analytics" role={role} email={session?.user?.email} title="Analytics"
+        description={list.length ? list.join(" · ") : "no repositories configured"} />
 
       <form className="row" role="search">
         <label>Repository <select name="repo" defaultValue={options.includes(filters.repo ?? "") ? filters.repo : ""}>

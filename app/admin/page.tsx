@@ -13,7 +13,7 @@ import { auth } from "@/auth";
 import { sql } from "@/lib/db";
 import { isAdmin, PERMISSIONS, ROLES } from "@/app/lib/roles";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import PersonRow, { type Person } from "./person-row";
 import AddPerson from "./add-person";
 
@@ -67,20 +67,9 @@ export default async function AdminPage({ searchParams }: {
     : [];
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>Accounts and roles</h1>
-          <p className="sub">{allowed ? `${people.length} accounts · ${admins.length} can change roles` : "restricted"}</p>
-          <Nav current="admin" role={role} email={session?.user?.email} />
-        </div>
-        {me && (
-          <div className="who">
-            <b>{me.name}</b>
-            <span>{me.role}</span>
-          </div>
-        )}
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="admin" role={role} email={session?.user?.email} title="Accounts and roles"
+        description={allowed ? `${people.length} accounts · ${admins.length} can change roles` : "restricted"} />
 
       {!allowed && (
         <div className="notice">

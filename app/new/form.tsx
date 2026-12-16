@@ -12,11 +12,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Repo } from "@/app/lib/repos";
 
-const TEMPLATES = {
-  Bug: "## What happened\n\n## Steps to reproduce\n\n## Expected behavior\n\n## How to verify the fix\n",
-  Feature: "## User need\n\n## Proposed behavior\n\n## Acceptance criteria\n",
-  Chore: "## Work to do\n\n## Reason\n\n## Verification\n",
-};
+import TaskTemplates from "@/app/ui/task-templates";
 
 export default function NewTaskForm({
   repos, canRunAgents, defaultRepo, accountId,
@@ -121,13 +117,7 @@ export default function NewTaskForm({
 
       <div className="field">
         <label htmlFor="body">Description</label>
-        <div className="fields" aria-label="Description templates">
-          {Object.entries(TEMPLATES).map(([name, template]) => (
-            <button key={name} type="button" disabled={busy} onClick={() => setBody((current) => current ? current + "\n\n" + template : template)}>
-              Add {name} template
-            </button>
-          ))}
-        </div>
+        <TaskTemplates disabled={busy} onInsert={(template) => setBody((current) => current ? current + "\n\n" + template : template)} />
         <textarea
           id="body"
           value={body}

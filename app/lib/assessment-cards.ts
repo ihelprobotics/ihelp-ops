@@ -37,6 +37,24 @@ async function verifyObject(taskId: string, file: DraftFile): Promise<boolean> {
   return true;
 }
 
+export async function assessmentDraftFiles(actor: AssessmentActor, rawId: unknown) {
+  const id = assessmentUuid(rawId, "task draft");
+  const files = await withUser(actor.id, actor.role, async (tx) => {
+    const [draft] = await tx`select id from assessment_task
+      where id = ${id} and created_by = ${actor.id} and published_at is null`;
+    if (!draft) throw new AssessmentError("This unpublished draft is unavailable to you.", 404);
+    return tx<DraftFile[]>`select id, position, filename, content_type, size_bytes
+      from assessment_attachment where task_id = ${id} order by position`;
+  });
+  return {
+    files: await Promise.all(files.map(async (file) => ({
+      position: file.position,
+      filename: file.filename,
+      uploaded: await verifyObject(id, file),
+    }))),
+  };
+}
+
 export async function prepareAssessmentCard(actor: AssessmentActor, body: Record<string, unknown>) {
   const id = assessmentUuid(body.taskId, "task draft");
   const resume = body.resume === true;
@@ -134,9 +152,9 @@ export async function publishAssessmentCard(actor: AssessmentActor, rawId: unkno
   });
 }
 
-export async function archiveAssessmentCard(actor: AssessmentActor, rawId: unknown) {
+export async function changeAssessmentArchive(actor: AssessmentActor, rawId: unknown, operation: "archive" | "restore") {
   const id = assessmentUuid(rawId, "task");
-  await withUser(actor.id, actor.role, (tx) => tx`select assessment_manage_published(${id}, 'archive')`);
+  await withUser(actor.id, actor.role, (tx) => tx`select assessment_manage_published(${id}, ${operation})`);
 }
 
 export async function deleteAssessmentDraft(actor: AssessmentActor, rawId: unknown) {

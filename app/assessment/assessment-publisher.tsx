@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { MAX_ASSESSMENT_FILE_BYTES, MAX_ASSESSMENT_FILES } from "@/app/lib/assessment-model";
 import { postAssessment } from "./assessment-action";
 
 type Upload = { position: number; url: string; contentType: string; filename: string; size: number };
 type Preparation = { published: boolean; uploads: Upload[]; completed: Pick<Upload, "position" | "filename">[] };
+type FileState = { position: number; filename: string; uploaded: boolean };
 
 export default function AssessmentPublisher({ existing, revision }: {
   existing?: { id: string; title: string };
@@ -16,11 +17,27 @@ export default function AssessmentPublisher({ existing, revision }: {
   const draft = useRef<string | null>(null);
   const [busy, setBusy] = useState("");
   const [status, setStatus] = useState<{ text: string; error: boolean }>();
-  const [fileStates, setFileStates] = useState<{ position: number; filename: string; uploaded: boolean }[]>([]);
+  const [fileStates, setFileStates] = useState<FileState[]>([]);
+  const [fileCheck, setFileCheck] = useState(0);
+  const [fileCheckFailed, setFileCheckFailed] = useState(false);
+  const [checkingFiles, setCheckingFiles] = useState(!!existing);
+  const existingId = existing?.id;
+
+  useEffect(() => {
+    if (!existingId) return;
+    let current = true;
+    setCheckingFiles(true);
+    setFileCheckFailed(false);
+    postAssessment<{ files: FileState[] }>({ action: "draftFiles", taskId: existingId })
+      .then(({ files }) => { if (current) setFileStates(files); })
+      .catch(() => { if (current) setFileCheckFailed(true); })
+      .finally(() => { if (current) setCheckingFiles(false); });
+    return () => { current = false; };
+  }, [existingId, fileCheck]);
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || checkingFiles) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const files = fields.getAll("files").filter((item): item is File => item instanceof File && !!item.name);
@@ -43,9 +60,13 @@ export default function AssessmentPublisher({ existing, revision }: {
         ...prepared.completed.map((file) => ({ ...file, uploaded: true })),
         ...prepared.uploads.map(({ position, filename }) => ({ position, filename, uploaded: false })),
       ].sort((a, b) => a.position - b.position));
+      const missing = [];
       for (const upload of prepared.uploads) {
         const file = existing ? files.find((item) => item.name === upload.filename && item.size === upload.size) : files[upload.position];
-        if (!file) throw new Error(`Select the original file "${upload.filename}" (${upload.size} bytes) and retry. Completed uploads are kept.`);
+        if (!file) {
+          missing.push(upload.filename);
+          continue;
+        }
         setBusy(`Uploading ${file.name}…`);
         const response = await fetch(upload.url, {
           method: "PUT", headers: { "Content-Type": upload.contentType, "Cache-Control": "max-age=0" }, body: file,
@@ -55,6 +76,10 @@ export default function AssessmentPublisher({ existing, revision }: {
         });
         if (!response.ok) throw new Error(`Could not upload "${file.name}". Try publishing again to retry the upload.`);
         setFileStates((states) => states.map((state) => state.position === upload.position ? { ...state, uploaded: true } : state));
+      }
+      if (missing.length) {
+        setStatus({ error: false, text: `Draft saved. Select the remaining files to publish it. ${missing.join(", ")}` });
+        return;
       }
       if (!prepared.published) {
         setBusy("Publishing task…");
@@ -75,7 +100,7 @@ export default function AssessmentPublisher({ existing, revision }: {
   }
 
   return (
-    <form onSubmit={publish} onChange={() => { draft.current = null; }} aria-busy={!!busy}>
+    <form onSubmit={publish} onChange={() => { draft.current = null; }} aria-busy={!!busy || checkingFiles}>
       {!existing && <>
         <label>Task title<input name="title" defaultValue={revision?.title} required maxLength={120} disabled={!!busy} /></label>
         <label>Instructions<textarea name="instructions" defaultValue={revision?.instructions} rows={4} required maxLength={8000} disabled={!!busy} /></label>
@@ -84,10 +109,14 @@ export default function AssessmentPublisher({ existing, revision }: {
       {revision && <p>Choose new files to replace the briefs or leave this field empty to keep them.</p>}
       <label>Briefing files<input name="files" type="file" accept=".pdf,.ppt,.pptx,.docx" multiple required={!existing && !revision} disabled={!!busy} /></label>
       <p className="sub">Up to six files. PDF, PowerPoint (.ppt or .pptx), and Word (.docx) are supported. Maximum 20 MB each.</p>
+      {checkingFiles && <p role="status">Checking saved files…</p>}
+      {fileCheckFailed && <div role="alert">File status could not be loaded.{" "}
+        <button type="button" disabled={!!busy} onClick={() => setFileCheck((value) => value + 1)}>Retry file status</button>
+      </div>}
       {!!fileStates.length && <ul aria-label="File upload status">
         {fileStates.map((file) => <li key={file.position}>{file.filename} · {file.uploaded ? "Uploaded" : "Pending"}</li>)}
       </ul>}
-      <button type="submit" className="primary" disabled={!!busy}>{busy || (revision ? "Save task changes" : "Publish task")}</button>
+      <button type="submit" className="primary" disabled={!!busy || checkingFiles}>{busy || (revision ? "Save task changes" : "Publish task")}</button>
       {status && <div className={status.error ? "error" : "ok"} role={status.error ? "alert" : "status"}>{status.text}</div>}
     </form>
   );

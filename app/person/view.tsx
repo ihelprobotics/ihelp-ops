@@ -10,7 +10,7 @@
 // people optimise it far harder than they optimise a task.
 
 import Link from "next/link";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
 import type { PersonView } from "@/app/lib/person";
 
@@ -21,18 +21,10 @@ export default function Person({ view, self, role = "", email }: {
   const d = view.delivered;
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          {!self && <Link className="back muted" href="/team">&larr; Team</Link>}
-          <h1>{s.name ?? s.email ?? "unnamed"}</h1>
-          <p className="sub">
-            {s.gh_login ? `@${s.gh_login}` : "GitHub not linked"} · {s.role} · {s.agent_tier}
-            {s.pod ? ` · ${s.pod}` : ""}
-          </p>
-          <Nav current={self ? "me" : "team"} role={role} email={email} />
-        </div>
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current={self ? "me" : "team"} role={role} email={email} title={s.name ?? s.email ?? "unnamed"}
+        description=<>{s.gh_login ? `@${s.gh_login}` : "GitHub not linked"} · {s.role} · {s.agent_tier} {s.pod ? ` · ${s.pod}` : ""}</>
+        back={!self && <Link className="portal-back" href="/team">&larr; Team</Link>} />
 
       <section>
         <h2>Delivered</h2>

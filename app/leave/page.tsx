@@ -16,7 +16,7 @@ import { loadViewer } from "@/app/lib/people";
 import { loadLeave } from "@/app/lib/leave-data";
 import { daysOf } from "@/app/lib/leave";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import RequestForm from "./request-form";
 import Decide from "./decide";
 import LeaveChange from "./change";
@@ -62,20 +62,9 @@ export default async function LeavePage() {
   }
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>Leave</h1>
-          <p className="sub">{me?.lead_email ? `decided by ${me.lead_email}` : "no lead set — the CTO decides"}</p>
-          <Nav current="leave" role={role} email={session?.user?.email} />
-        </div>
-        {me && (
-          <div className="who">
-            <b>{me.name}</b>
-            <span>{me.pod ?? "no pod"}</span>
-          </div>
-        )}
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="leave" role={role} email={session?.user?.email} title="Leave"
+        description={me?.lead_email ? `decided by ${me.lead_email}` : "no lead set — the CTO decides"} />
 
       {error && <div className="error">{error}</div>}
 

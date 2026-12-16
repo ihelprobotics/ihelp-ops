@@ -26,7 +26,7 @@ const secret = randomBytes(32).toString("hex");
 const testKey = randomBytes(24).toString("hex");
 const subject = (name) => "assessment-google-" + email(name);
 const prefix = `assessment-${stamp}-%@example.com`;
-const taskIds = Array.from({ length: 7 }, () => randomUUID());
+const taskIds = Array.from({ length: 8 }, () => randomUUID());
 const fixture = Buffer.from("%PDF-1.4\nAssessment briefing\n");
 const objects = new Map();
 const signedUploads = new Map();
@@ -148,12 +148,12 @@ let base;
 let checkCount = 0;
 const ok = (description) => { checkCount++; console.log("ok - " + description); };
 
-async function request(path, name, data, headers = {}) {
+async function request(path, name, data, headers = {}, method = data === undefined ? "GET" : "POST") {
   if (name) headers.cookie = await cookie(name);
   if (data !== undefined) headers["content-type"] = "application/json";
   return fetch(base + path, {
     redirect: "manual", headers,
-    method: data === undefined ? "GET" : "POST",
+    method,
     body: data === undefined ? undefined : JSON.stringify(data),
     signal: AbortSignal.timeout(25000),
   });
@@ -198,7 +198,7 @@ try {
       ...process.env, AUTH_SECRET: secret, AUTH_URL: base, AUTH_TRUST_HOST: "true",
       AUTH_GOOGLE_ID: "assessment-test", AUTH_GOOGLE_SECRET: "assessment-test",
       REPOS: "assessment-fixture/board", GH_DISPATCH_TOKEN: "assessment-test-github",
-      GH_WEBHOOK_SECRET: "assessment-test-webhook",
+      GH_WEBHOOK_SECRET: "assessment-test-webhook", AGENT_CALLBACK_SECRET: testKey, ANTHROPIC_API_KEY: "local-fixture-only",
       SUPABASE_URL: `http://127.0.0.1:${storagePort}`, SUPABASE_SERVICE_ROLE_KEY: testKey,
       NEXT_TELEMETRY_DISABLED: "1",
     },
@@ -493,11 +493,77 @@ try {
   assert.match(await (await request("/assessment", "candidate-corrected")).text(), /Revised briefing/);
   await action("cto", { action: "reopenInvitation", candidateId: withdrawal.id });
   await action(winner, { action: "claim", taskId: editableId }, 409);
+  await action("otherlead", { action: "restoreTask", taskId: editableId }, 404);
+  assert.match(await (await request(`/assessments?section=tasks&task=${editableId}`, "lead")).text(), /Restore task/);
+  await action("lead", { action: "restoreTask", taskId: editableId });
+  await action(winner, { action: "claim", taskId: editableId }, 409);
+  const [restoredTask] = await sql`select archived_at from assessment_task where id = ${editableId}`;
+  assert.equal(restoredTask.archived_at, null);
+  const [restoredClaim] = await sql`select id from assessment_attempt where task_id = ${editableId} and state = 'claimed'`;
+  await action("otherlead", { action: "release", attemptId: restoredClaim.id });
+  assert.match(await (await request("/assessment", winner)).text(), /Revised briefing/);
   await action("lead", { action: "deleteDraft", taskId: taskIds[5] });
   await action("lead", { action: "deleteDraft", taskId: taskIds[2] });
   const removedDrafts = await sql`select count(*)::int as n from assessment_task where id in (${taskIds[5]}, ${taskIds[2]})`;
   assert.equal(removedDrafts[0].n, 0);
-  ok("unclaimed tasks can be revised, archiving preserves active work, and unused drafts can be deleted");
+  ok("revision, archive and restore respect authorization, preserve exclusive claims, and keep files");
+  ok("unused assessment drafts can be deleted");
+
+  const partialDraft = await action("lead", {
+    action: "prepareTask", taskId: taskIds[7], title: "Resume uploads", instructions: "Two briefings",
+    files: ["first.pdf", "second.pdf"].map((name) => ({ name, size: fixture.length })),
+  });
+  const firstUpload = partialDraft.uploads[0];
+  assert.equal((await fetch(firstUpload.url, { method: "PUT", body: fixture,
+    headers: { "content-type": firstUpload.contentType } })).status, 200);
+  const inspectDraft = { action: "draftFiles", taskId: taskIds[7] };
+  await action("otherlead", inspectDraft, 404);
+  assert.deepEqual((await action("lead", inspectDraft)).files.map((file) => [file.filename, file.uploaded]),
+    [["first.pdf", true], ["second.pdf", false]]);
+  const resumed = await action("lead", { action: "prepareTask", taskId: taskIds[7], resume: true });
+  assert.deepEqual(resumed.uploads.map((file) => file.filename), ["second.pdf"]);
+  const pending = resumed.uploads[0];
+  assert.equal((await fetch(pending.url, { method: "PUT", body: fixture,
+    headers: { "content-type": pending.contentType } })).status, 200);
+  await action("lead", { action: "publishTask", taskId: taskIds[7] });
+  ok("reopened drafts identify saved files and upload only missing files");
+
+  const [chat] = await sql`
+    insert into chat_thread (user_id, repo, issue_number, agent)
+    select id, 'assessment-fixture/board', 1, 'scribe' from app_user where email = ${email("member")} returning id, user_id`;
+  await sql`insert into chat_message (thread_id, role, content)
+    select ${chat.id}, 'user', 'Message ' || n from generate_series(1, 60) n`;
+  const threadUrl = "/api/chat/history?repo=assessment-fixture%2Fboard&issue=1&agent=scribe";
+  const latest = await (await request(threadUrl, "member")).json();
+  assert.equal(latest.messages.length, 50);
+  assert.equal(latest.messages[0].content, "Message 11");
+  const older = await (await request(`${threadUrl}&before=${latest.before}`, "member")).json();
+  assert.equal(older.messages.length, 10);
+  assert.equal(older.messages[0].content, "Message 1");
+  const setArchived = (user, archived) => request(threadUrl, user, { archived }, {}, "PATCH");
+  assert.equal((await setArchived("cto", true)).status, 404);
+  assert.deepEqual(await (await request(threadUrl, "cto")).json(), { agent: "scribe", messages: [] });
+  await assert.rejects(sql.begin(async (tx) => {
+    await tx`select set_config('app.user_id', ${chat.user_id}, true), set_config('app.user_role', 'member', true)`;
+    await tx`set local role authenticated`;
+    await tx`update chat_thread set repo = 'different/repo' where id = ${chat.id}`;
+  }), { code: "42501" });
+  assert.deepEqual(await (await setArchived("member", true)).json(), { archived: true });
+  assert.match(await (await request("/agents", "member")).text(), /Archived conversations.*\(.*1.*\)/s);
+  const archivedTaskPage = await (await request("/task/assessment-fixture/board/1?agent=scribe", "member")).text();
+  assert.match(archivedTaskPage, /Restore conversation/);
+  assert.match(archivedTaskPage, /https:\/\/github\.com\/assessment-fixture\/board\/actions\/runs\/42[^"]*">Unit tests<\/a>/);
+  const archivedPage = await (await request(threadUrl, "member")).json();
+  assert.equal(archivedPage.archived, true);
+  assert.deepEqual(archivedPage.messages, latest.messages);
+  assert.equal((await request("/api/chat", "member", {
+    owner: "assessment-fixture", name: "board", issue: 1, agent: "scribe", message: "Keep this out of the transcript",
+  })).status, 409);
+  assert.deepEqual(await (await setArchived("member", false)).json(), { archived: false });
+  const restoredChat = await (await request(threadUrl, "member")).json();
+  assert.equal(restoredChat.archived, false);
+  assert.deepEqual(restoredChat.messages, latest.messages);
+  ok("conversations preserve private history and pagination across archive and restore");
 
   const adminSetup = { email: email("staff-added"), githubLogin: login("new-staff"), role: "lead" };
   assert.equal((await request("/api/admin/people", "lead", adminSetup)).status, 403);
@@ -553,7 +619,24 @@ try {
   const dispatch = (n) => request("/api/agents/run", "cto", { repo: "assessment-fixture/board", issue: n, agent: "scribe" });
   const runs = await Promise.all([dispatch(1), dispatch(1), dispatch(2), dispatch(3)]);
   assert.deepEqual(runs.map((result) => result.status).sort(), [200, 200, 429, 429]);
-  ok("simultaneous agent dispatches enforce the run limit and reject repeats");
+  const [stale] = await sql`update agent_run set status = 'queued', started_at = now() - interval '2 hours'
+    where id = (select id from agent_run where requester_id =
+      (select id from app_user where email = ${email("cto")}) order by started_at limit 1)
+    returning id, issue_number`;
+  assert.ok(stale);
+  assert.equal((await dispatch(stale.issue_number)).status, 200);
+  const callback = async (status) => request("/api/webhooks/agent", undefined,
+    { run_id: stale.id, status }, { "x-ops-secret": testKey });
+  assert.equal((await callback("failure")).status, 200);
+  assert.equal((await (await callback("success")).json()).status, "failure");
+  ok("agent runs enforce the limit, recover expired dispatches, and keep the first terminal result");
+
+  const attentionResponse = await request("/api/attention", "cto");
+  assert.match(attentionResponse.headers.get("server-timing"), /auth;dur=.*db;dur=.*github;dur=/);
+  const attention = await attentionResponse.json();
+  assert.deepEqual(attention.reviews.map((review) => review.label), ["assessment-fixture/board#42", "assessment-fixture/board#43"]);
+  assert.deepEqual((await (await request("/api/attention", "member")).json()).reviews, []);
+  ok("personal GitHub review requests page through results and stay within configured repositories");
 } catch (error) {
   console.error(error);
   if (appOutput) console.error(appOutput);

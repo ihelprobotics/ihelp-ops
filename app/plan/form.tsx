@@ -15,6 +15,7 @@
 // twice by retrying the whole set.
 
 import { useEffect, useState } from "react";
+import TaskTemplates from "@/app/ui/task-templates";
 
 type Step = { id: string; title: string; body: string; keep: boolean };
 type Result = { id: string; title: string; ok: boolean; number?: number; url?: string; error?: string };
@@ -126,7 +127,9 @@ export default function PlanForm({ repos, accountId }: { repos: string[]; accoun
           </select>
         </div>
 
+        <TaskTemplates disabled={busy !== null} onInsert={(template) => setPrompt((current) => current ? current + "\n\n" + template : template)} />
         <textarea
+          aria-label="Plan description"
           rows={5}
           value={prompt}
           disabled={busy !== null}

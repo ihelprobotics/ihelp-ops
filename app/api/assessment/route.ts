@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { assessmentCandidateActor, assessmentStaffActor } from "@/app/lib/assessment-actors";
-import { archiveAssessmentCard, deleteAssessmentDraft, prepareAssessmentCard, publishAssessmentCard } from "@/app/lib/assessment-cards";
+import { assessmentDraftFiles, changeAssessmentArchive, deleteAssessmentDraft, prepareAssessmentCard, publishAssessmentCard } from "@/app/lib/assessment-cards";
 import { AssessmentError } from "@/app/lib/assessment-model";
 import { assessmentErrorResponse } from "@/app/lib/assessment-response";
 import {
@@ -35,8 +35,10 @@ export async function POST(request: Request) {
         case "reopenInvitation": await changeCandidateRegistration(staff, "reopened", body); break;
         case "preapprove": await preapproveMember(staff, body); break;
         case "prepareTask": return NextResponse.json(await prepareAssessmentCard(staff, body));
+        case "draftFiles": return NextResponse.json(await assessmentDraftFiles(staff, body.taskId));
         case "publishTask": await publishAssessmentCard(staff, body.taskId); break;
-        case "archiveTask": await archiveAssessmentCard(staff, body.taskId); break;
+        case "archiveTask": await changeAssessmentArchive(staff, body.taskId, "archive"); break;
+        case "restoreTask": await changeAssessmentArchive(staff, body.taskId, "restore"); break;
         case "deleteDraft": await deleteAssessmentDraft(staff, body.taskId); break;
         case "review": await reviewAssessment(staff, body); break;
         case "release": await releaseAssessment(staff, body.attemptId); break;

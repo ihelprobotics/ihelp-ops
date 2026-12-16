@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BASE_CSS } from "@/app/ui/base-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import { isAdmin } from "@/app/lib/roles";
 
 /* Agent grid. Tier decides who may dispatch what — the same rule the API
@@ -35,7 +35,11 @@ export default function Dashboard() {
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({ q: "", view: "" });
-  const [attention, setAttention] = useState<{ leave: number; submissions: number; confirmations: number }>();
+  const [attention, setAttention] = useState<{
+    leave: number; submissions: number; confirmations: number;
+    reviews: { url: string; title: string; label: string }[] | null;
+  }>();
+  const [attentionError, setAttentionError] = useState(false);
 
   useEffect(() => {
     function readFilters() {
@@ -44,12 +48,24 @@ export default function Dashboard() {
     }
     readFilters();
     window.addEventListener("popstate", readFilters);
+    fetch("/api/auth/session", { signal: AbortSignal.timeout(12_000) })
+      .then((response) => response.json())
+      .then((session) => setMe(session?.user ?? null)).catch(() => {});
     load();
-    fetch("/api/attention", { signal: AbortSignal.timeout(12_000) })
-      .then((response) => response.ok ? response.json() : null)
-      .then((counts) => { if (counts) setAttention(counts); }).catch(() => {});
+    loadAttention();
     return () => window.removeEventListener("popstate", readFilters);
   }, []);
+
+  async function loadAttention() {
+    setAttentionError(false);
+    try {
+      const response = await fetch("/api/attention", { signal: AbortSignal.timeout(12_000) });
+      if (!response.ok) throw new Error();
+      setAttention(await response.json());
+    } catch {
+      setAttentionError(true);
+    }
+  }
 
   function filter(key: "q" | "view", value: string) {
     const url = new URL(window.location.href);
@@ -63,11 +79,7 @@ export default function Dashboard() {
     setLoading(true);
     setErr("");
     try {
-      const [s, res] = await Promise.all([
-        fetch("/api/auth/session", { signal: AbortSignal.timeout(12_000) }).then((r) => r.json()),
-        fetch("/api/tasks", { signal: AbortSignal.timeout(25_000) }),
-      ]);
-      setMe(s?.user ?? null);
+      const res = await fetch("/api/tasks", { signal: AbortSignal.timeout(25_000) });
       // The middleware sends an unauthenticated request to /login, so a session
       // that expired while this tab was open answers with an HTML page, not
       // JSON. Calling .json() on it throws "Unexpected token '<'" — an error
@@ -148,29 +160,13 @@ export default function Dashboard() {
       : filters.view === "review" ? task.progress >= 60 && task.progress < 90 : true));
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>iHelp Ops</h1>
-          <p className="sub">
-            {repos.length === 0
+    <main className="wrap portal-page">
+      <PortalHeader current="board" role={me?.role ?? ""} email={me?.email} title="Board"
+        description={repos.length === 0
               ? "—"
               : repos.length === 1
               ? repos[0].repo
-              : `${repos.length} repositories · ${tasks.length} open`}
-          </p>
-          <Nav current="board" role={me?.role ?? ""} email={me?.email} />
-        </div>
-        {me && (
-          <div className="who">
-            <b>{me.name}</b>
-            <span>
-              {me.login ? `@${me.login}` : <em className="warn">GitHub not linked</em>}
-              {me.pod ? ` · ${me.pod}` : ""}
-            </span>
-          </div>
-        )}
-      </header>
+              : `${repos.length} repositories · ${tasks.length} open`} />
 
       {me && <section aria-label="Needs my attention" className="card">
         <h2>Needs my attention</h2>
@@ -180,6 +176,16 @@ export default function Dashboard() {
           <Link href="/assessments?filter=submitted">{attention ? `${attention.submissions} assessment reviews` : "Assessment reviews"}</Link>{" "}
           <Link href="/assessments?filter=approved">{attention ? `${attention.confirmations} internship confirmations` : "Internship confirmations"}</Link>
         </>}
+        {me.login && attention?.reviews && <details className="attention-reviews">
+          <summary>{attention.reviews.length} GitHub reviews requested</summary>
+          {attention.reviews.length ? <ul>{attention.reviews.map((review) => <li key={review.url}>
+            <a href={review.url}>{review.title || review.label} <small>{review.label}</small></a>
+          </li>)}</ul> : <p>No open review requests in the portal’s repositories.</p>}
+        </details>}
+        {(attentionError || attention?.reviews === null) && <p role="status">
+          {attentionError ? "Pending actions could not be loaded." : "GitHub review requests could not be loaded."}{" "}
+          <button type="button" className="flat" onClick={loadAttention}>Retry pending actions</button>
+        </p>}
       </section>}
       <div className="row" role="search">
         <label>Find a task <input type="search" value={filters.q} onChange={(e) => filter("q", e.target.value)} /></label>

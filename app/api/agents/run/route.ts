@@ -86,7 +86,7 @@ export async function POST(req: Request) {
   const reservation = await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtextextended('agent:' || ${user.id}, 0))`;
     // Older uncertain dispatches can still receive a late workflow callback.
-    await tx`update agent_run set status = 'failure', finished_at = now()
+    await tx`update agent_run set status = 'failure', finished_at = now(), dispatch_expired = true
       where requester_id = ${user.id} and status = 'queued' and started_at < now() - interval '1 hour'`;
     const active = await tx<{ id: string; agent: string; repo: string; issue_number: number }[]>`
       select id, agent, repo, issue_number from agent_run

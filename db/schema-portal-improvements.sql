@@ -137,11 +137,13 @@ begin
     or not assessment_manages_task(original.created_by) then
     raise exception using errcode = 'P0002', message = 'This published task is unavailable to you.';
   end if;
-  if operation = 'archive' then
-    update assessment_task set archived_at = coalesce(archived_at, now()) where id = target;
+  if operation in ('archive', 'restore') then
+    update assessment_task
+    set archived_at = case when operation = 'archive' then coalesce(archived_at, now()) else null end
+    where id = target;
     return target;
   end if;
-  if operation <> 'revise' or original.archived_at is not null then
+  if operation is distinct from 'revise' or original.archived_at is not null then
     raise exception using errcode = '23514', message = 'Choose a published task that can still be revised.';
   end if;
   select * into draft from assessment_task where id = revision and replaces_task_id = target
@@ -316,5 +318,14 @@ create table if not exists plan_issue_publication (
   primary key (requester_id, repo, item_id)
 );
 alter table plan_issue_publication enable row level security;
+
+alter table agent_run add column if not exists dispatch_expired boolean not null default false;
+
+alter table chat_thread add column if not exists archived_at timestamptz;
+drop policy if exists chat_thread_archive_own on chat_thread;
+create policy chat_thread_archive_own on chat_thread for update to authenticated
+  using (user_id = app_current_user()) with check (user_id = app_current_user());
+revoke update on chat_thread from public, authenticated;
+grant update (archived_at) on chat_thread to authenticated;
 
 commit;

@@ -32,6 +32,7 @@ function idToken(profile) {
 
 globalThis.fetch = async (input, options) => {
   const url = new URL(input instanceof Request ? input.url : input);
+  if (url.origin === "https://api.anthropic.com") throw new Error("Unexpected Anthropic request in local tests");
   if (url.origin === "https://api.github.com") {
     const headers = new Headers(options?.headers ?? (input instanceof Request ? input.headers : undefined));
     if (headers.get("authorization") !== `Bearer ${process.env.GH_DISPATCH_TOKEN}`) {
@@ -39,6 +40,16 @@ globalThis.fetch = async (input, options) => {
     }
     if (url.pathname === "/rate_limit") {
       return json({ resources: { core: { limit: 5000, remaining: 4999, reset: Math.floor(Date.now() / 1000) + 3600 } } });
+    }
+    if (url.pathname === "/search/issues") {
+      if (url.searchParams.get("page") === "2") {
+        return json({ items: [{ title: "Second pending review", html_url: "https://github.com/assessment-fixture/board/pull/43" }] });
+      }
+      if (!url.searchParams.get("q")?.includes("review-requested:")) return json({ incomplete_results: true });
+      return Response.json({ items: [
+        { title: "Pending review", html_url: "https://github.com/assessment-fixture/board/pull/42" },
+        { title: "Outside the portal", html_url: "https://github.com/different/private/pull/1" },
+      ] }, { headers: { Link: '<https://api.github.com/search/issues?page=2>; rel="next"' } });
     }
     if (url.pathname === "/repos/assessment-fixture/board/issues") {
       if ((options?.method ?? "GET") === "POST") {
@@ -67,7 +78,21 @@ globalThis.fetch = async (input, options) => {
     if (url.pathname === "/repos/assessment-fixture/board/actions/workflows/agent-run.yml/dispatches") {
       return new Response(null, { status: 204 });
     }
-    if (url.pathname === "/repos/assessment-fixture/board/branches") return json([]);
+    const repoPath = "/repos/assessment-fixture/board";
+    const repoUrl = "https://github.com/assessment-fixture/board";
+    if (url.pathname === repoPath + "/branches") return json([{ name: "task/1/fixture" }]);
+    if (url.pathname === repoPath + "/issues/1") {
+      return json({ number: 1, title: "Standard dashboard task fixture", body: "Test issue", state: "open",
+        html_url: repoUrl + "/issues/1", assignee: { login: "fixture-member" }, labels: [] });
+    }
+    if (url.pathname === repoPath + "/issues/1/comments" || url.pathname === repoPath + "/pulls/42/reviews") return json([]);
+    const pull = { number: 42, html_url: repoUrl + "/pull/42", head: { sha: "fixture" } };
+    if (url.pathname === repoPath + "/pulls") return json([pull]);
+    if (url.pathname === repoPath + "/pulls/42") return json(pull);
+    if (url.pathname === repoPath + "/commits/fixture/check-runs") return json({ check_runs: [
+      { id: 42, name: "Unit tests", conclusion: "failure", details_url: repoUrl + "/actions/runs/42" },
+      { id: 43, name: "Build", conclusion: "success" },
+    ] });
     throw new Error("Unexpected GitHub fixture request: " + url.pathname);
   }
   if (url.origin !== issuer) return fetchLive(input, options);

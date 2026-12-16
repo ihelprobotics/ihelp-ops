@@ -3,9 +3,9 @@ import { ASSESSMENT_CSS } from "@/app/assessment/assessment-css";
 export const STAFF_ASSESSMENT_CSS = `
 ${ASSESSMENT_CSS}
 .staff-assessments {
-  --staff-evergreen: #173b37;
-  --staff-evergreen-deep: #0d2b28;
-  --staff-mint: #cbeadd;
+  --staff-evergreen: var(--evergreen);
+  --staff-evergreen-deep: var(--evergreen-deep);
+  --staff-mint: var(--mint);
   --staff-slate: #536362;
   --staff-paper: #f5f8f7;
   --staff-blue: #254f79;
@@ -21,16 +21,7 @@ ${ASSESSMENT_CSS}
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 .staff-assessments :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.staff-site-header { display: flex; align-items: center; gap: 24px; margin-bottom: 18px; }
-.staff-wordmark { color: var(--staff-evergreen); font-weight: 750; letter-spacing: -.035em; font-size: 19px; white-space: nowrap; }
-.staff-site-header .nav { margin: 0; min-width: 0; }
-.staff-title {
-  display: flex; align-items: center; justify-content: space-between; gap: 20px;
-  padding: 28px 32px; border-radius: 16px; background: linear-gradient(108deg, var(--staff-evergreen), var(--staff-evergreen-deep));
-  color: var(--surface);
-}
-.staff-title h1 { font-size: clamp(28px, 4vw, 42px); }
-.staff-title p { margin: 8px 0 0; color: var(--staff-mint); }
+.staff-assessments .portal-header { margin-bottom: 0; }
 .staff-assessments .staff-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;
   width: fit-content; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm);
@@ -38,8 +29,13 @@ ${ASSESSMENT_CSS}
 }
 .staff-assessments .staff-button:hover { background: var(--staff-paper); }
 .staff-assessments .staff-button.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
-.staff-assessments .staff-title .primary { background: var(--staff-mint); color: var(--staff-evergreen-deep); border-color: var(--staff-mint); flex: none; }
-.staff-assessments .staff-title .primary:focus-visible { outline-color: var(--surface); }
+.staff-task-actions { margin-top: 20px; padding: 16px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--staff-paper); }
+.staff-assessments .staff-task-actions h3 { margin: 0 0 8px; }
+.staff-assessments label.staff-confirm-archive { display: inline-flex; justify-self: start; gap: 10px; cursor: pointer; }
+.staff-confirm-archive input { margin: 0; width: 18px; height: 18px; flex: none; }
+.staff-assessments .portal-hero .primary { background: var(--staff-mint); color: var(--staff-evergreen-deep); border-color: var(--staff-mint); flex: none; }
+.staff-assessments .portal-hero .primary:focus-visible { outline-color: var(--surface); }
 .staff-sections { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin: 15px 0 22px; }
 .staff-sections a {
   display: flex; align-items: center; padding: 10px 2px; min-height: 46px; color: var(--staff-slate);
@@ -69,7 +65,7 @@ ${ASSESSMENT_CSS}
 .staff-filters a:hover, .staff-filters a[aria-current="page"] { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-bg); }
 .staff-list { padding: 0; margin: 0; list-style: none; }
 .staff-list-heading, .staff-row {
-  display: grid; grid-template-columns: minmax(210px, 1.9fr) minmax(135px, .86fr) minmax(135px, 1.15fr) minmax(100px, .83fr) 16px;
+  display: grid; grid-template-columns: minmax(160px, 1.9fr) minmax(120px, .86fr) minmax(115px, 1.15fr) minmax(100px, .83fr) 16px;
   align-items: center; gap: 16px; padding: 0 22px;
 }
 .staff-list-heading { min-height: 40px; background: var(--staff-paper); color: var(--staff-slate); font-size: 12px; font-weight: 700; }
@@ -82,6 +78,9 @@ ${ASSESSMENT_CSS}
 .staff-person { min-width: 0; }
 .staff-person strong, .staff-person small { display: block; }
 .staff-person small { margin-top: 3px; color: var(--staff-slate); font-size: 12px; }
+.staff-stage-cell { min-width: 0; }
+.staff-stage-cell small { display: block; margin-top: 4px; }
+.staff-cell-label { display: none; }
 .staff-reviewer, .staff-task { color: var(--staff-slate); font-size: 14px; }
 .staff-row-arrow { color: var(--accent-ink); font-size: 17px; }
 .staff-assessments .stage {
@@ -131,30 +130,30 @@ ${ASSESSMENT_CSS}
 
 @media (max-width: 770px) {
   .staff-assessments { padding: 16px 14px 48px; }
-  .staff-site-header { display: block; }
-  .staff-site-header .nav { margin-top: 8px; }
-  .staff-title { padding: 22px 18px; }
   .staff-sections { gap: 14px; flex-wrap: wrap; }
   .staff-sections a { min-height: 44px; font-size: 14px; }
   .staff-panel-heading { flex-wrap: wrap; padding: 18px 14px 12px; }
   .staff-assessments .staff-search { width: 100%; }
   .staff-filters { margin-inline: 14px; }
-  .staff-list-heading { display: none; }
-  .staff-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, auto); column-gap: 8px; row-gap: 5px; padding: 13px 14px;
-    grid-template-areas: "person stage" "task arrow" "reviewer arrow";
-  }
-  .staff-person { grid-area: person; }
-  .staff-row .stage { grid-area: stage; justify-self: end; }
-  .staff-task { grid-area: task; }
-  .staff-reviewer { grid-area: reviewer; }
-  .staff-reviewer::before { content: "Reviewer "; font-weight: 650; }
-  .staff-row .staff-row-arrow { grid-area: arrow; justify-self: end; }
   .staff-detail-grid { grid-template-columns: 1fr; }
   .staff-inner { padding: 16px; }
 }
+@media (max-width: 680px) {
+  .staff-list-heading { display: none; }
+  .staff-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 18px;
+    grid-template-areas: "person person arrow" "stage stage stage" "task reviewer reviewer";
+    align-items: start; gap: 10px 14px; padding: 16px 14px;
+  }
+  .staff-person { grid-area: person; }
+  .staff-stage-cell { grid-area: stage; display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
+  .staff-stage-cell small { margin: 0; }
+  .staff-task { grid-area: task; }
+  .staff-reviewer { grid-area: reviewer; }
+  .staff-cell-label { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 650; color: var(--ink); }
+  .staff-row .staff-row-arrow { grid-area: arrow; }
+}
 @media (max-width: 440px) {
-  .staff-title { align-items: flex-start; flex-direction: column; gap: 12px; }
   .staff-queue { gap: 8px; }
   .staff-queue a { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px; font-size: 13px; }
   .staff-queue a span[aria-hidden] { display: none; }

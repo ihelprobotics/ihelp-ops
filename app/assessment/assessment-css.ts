@@ -6,6 +6,10 @@ ${BASE_CSS}
 .assessment .top { align-items: flex-start; justify-content: space-between; }
 .assessment .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 16px; }
 .assessment .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; min-width: 0; }
+.candidate-next { background: var(--accent-bg); border: 1px solid #c3dad5; border-radius: 14px; padding: 16px 20px; }
+.candidate-next h2 { margin: 0 0 6px; }
+.candidate-next a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-ink); font-weight: 650; }
+.candidate-next p:last-child { margin-bottom: 0; }
 .assessment h2 { font-size: 18px; color: var(--ink); padding: 0; margin: 26px 0 12px; }
 .assessment h3 { font-size: 16px; margin: 0 0 8px; overflow-wrap: anywhere; }
 .assessment p { margin: 0 0 12px; overflow-wrap: anywhere; }

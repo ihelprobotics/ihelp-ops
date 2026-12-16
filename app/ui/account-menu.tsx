@@ -2,14 +2,22 @@ import { endSession } from "@/app/lib/sign-out";
 
 export default function AccountMenu({ email, role }: { email?: string | null; role: string }) {
   if (!email) return null;
+  const roleName = role === "assessment_candidate" ? "Assessment candidate"
+    : role === "cto" ? "CTO" : role.charAt(0).toUpperCase() + role.slice(1);
   return (
     <details className="account-menu">
-      <summary>Account</summary>
+      <summary className="portal-menu-trigger">
+        <span className="account-avatar" aria-hidden="true">{email.charAt(0).toUpperCase()}</span>
+        <span>Account</span>
+        <span className="menu-chevron" aria-hidden="true" />
+      </summary>
       <div className="account-content">
-        <strong>{email}</strong>
-        <span>{role === "assessment_candidate" ? "Assessment candidate" : role.toUpperCase()}</span>
+        <div className="account-identity">
+          <strong>{email}</strong>
+          {roleName && <span className="account-role">{roleName}</span>}
+        </div>
         <form action={endSession}>
-          <button type="submit">Sign out</button>
+          <button type="submit" className="account-sign-out">Sign out <span aria-hidden="true">↗</span></button>
         </form>
       </div>
     </details>

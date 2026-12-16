@@ -14,7 +14,7 @@ import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { loadPerson } from "@/app/lib/person";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import Person from "@/app/person/view";
 
 export const dynamic = "force-dynamic";
@@ -49,13 +49,8 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
   if (view) return <Person view={view} self={view.isSelf} role={role} email={session?.user?.email} />;
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>Person</h1>
-          <Nav current="team" role={role} email={session?.user?.email} />
-        </div>
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="team" role={role} email={session?.user?.email} title="Person" />
       <div className="error">{error}</div>
       <style dangerouslySetInnerHTML={{ __html: PEOPLE_CSS }} />
     </main>

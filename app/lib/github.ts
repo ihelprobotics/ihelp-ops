@@ -145,7 +145,7 @@ export async function ghFetch(path: string, opts: GhOptions = {}): Promise<{ sta
   }
 }
 
-export async function ghList(path: string, what: string, opts: GhOptions = {}): Promise<any[]> {
+export async function ghList(path: string, what: string, opts: GhOptions = {}, selectRows = expectList): Promise<any[]> {
   const rows: any[] = [];
   const visited = new Set<string>();
   let next: string | undefined = path;
@@ -154,7 +154,7 @@ export async function ghList(path: string, what: string, opts: GhOptions = {}): 
     visited.add(next);
     const page = await ghFetch(next, opts);
     if (page.status === 404 && opts.allow?.includes(404)) return rows;
-    rows.push(...expectList(page.body, what));
+    rows.push(...selectRows(page.body, what));
     const link = page.link?.match(/<([^>]+)>\s*;\s*rel="next"/);
     next = undefined;
     if (link) {
@@ -333,6 +333,14 @@ export async function branchState(repo: string, branch: string) {
     humanApproved: reviews.some((r: any) => r.state === "APPROVED"),
     mergeable: pr.mergeable_state ?? "unknown",
     checksError,
+    failedChecks: runs
+      .filter((run) => ["failure", "action_required", "cancelled", "timed_out", "startup_failure", "stale"].includes(run.conclusion))
+      .map((run) => ({
+        id: Number(run.id),
+        name: String(run.name),
+        conclusion: String(run.conclusion),
+        url: typeof run.details_url === "string" && run.details_url.startsWith("https://") ? run.details_url : null,
+      })),
   };
 }
 

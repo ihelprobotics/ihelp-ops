@@ -6,7 +6,7 @@ import { assessmentStaffActor } from "@/app/lib/assessment-actors";
 import { assessmentCandidateDirectory, assessmentReviewers, assessmentTaskLibrary } from "@/app/lib/assessment-data";
 import type { AssessmentActor } from "@/app/lib/assessment-model";
 import { canManageAssessments, isAdmin } from "@/app/lib/roles";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import { STAFF_ASSESSMENT_CSS } from "./staff-css";
 import CandidateDirectory, { assessmentHref, candidateDirectory, candidateStage, type AssessmentQuery } from "./directory";
 import CandidateDetail from "./candidate-detail";
@@ -21,11 +21,23 @@ const SECTIONS = [
   ["candidates", "Candidates"], ["assignments", "Assignments"], ["tasks", "Task library"], ["invitations", "Invitations"],
 ] as const;
 
-async function AssessmentSection({ actor, section, query }: {
+type SectionProps = {
   actor: AssessmentActor;
   section: (typeof SECTIONS)[number][0];
   query: AssessmentQuery;
-}) {
+};
+
+async function AssessmentSection(props: SectionProps) {
+  const start = performance.now();
+  try {
+    return await renderSection(props);
+  } finally {
+    const elapsed = Math.round(performance.now() - start);
+    if (elapsed >= 400) console.info("Slow assessment section", { section: props.section, elapsedMs: elapsed });
+  }
+}
+
+async function renderSection({ actor, section, query }: SectionProps) {
   if (section === "invitations") {
     const leads = await assessmentReviewers(actor);
     return <Invitations actorId={actor.id} leads={leads} allowPreapproval={isAdmin(actor.role)} />;
@@ -88,18 +100,10 @@ export default async function AssessmentManagementPage({ searchParams }: {
   const section = SECTIONS.find(([value]) => value === query.section)?.[0] ?? "candidates";
 
   return (
-    <main className="wrap assessment staff-assessments">
-      <header className="staff-site-header">
-        <span className="staff-wordmark">iHelp Ops</span>
-          <Nav current="assessments" role={actor.role} email={session.user.email} />
-      </header>
-      <div className="staff-title">
-        <div>
-          <h1>Assessments</h1>
-          <p>Manage candidate work and internship decisions.</p>
-        </div>
-        <Link className="staff-button primary" href={assessmentHref({ section: "invitations" })}>Invite candidate</Link>
-      </div>
+    <main className="wrap portal-page assessment staff-assessments">
+      <PortalHeader current="assessments" role={actor.role} email={session.user.email} title="Assessments"
+        description="Manage candidate work and internship decisions."
+        actions={<Link className="staff-button primary" href={assessmentHref({ section: "invitations" })}>Invite candidate</Link>} />
       <nav className="staff-sections" aria-label="Assessment sections">
         {SECTIONS.map(([value, label]) => (
           <Link key={value} aria-current={section === value ? "page" : undefined}

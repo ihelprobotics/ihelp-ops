@@ -64,9 +64,10 @@ export async function POST(req: Request) {
            cost_usd = ${cost_usd ?? null},
            input_tokens = ${input_tokens ?? null},
            output_tokens = ${output_tokens ?? null},
+           dispatch_expired = false,
            finished_at = now()
      where id = ${run_id} and (
-       status in ('queued','running') or (status = 'failure' and logs_url is null)
+       status in ('queued','running') or dispatch_expired
      )
      returning id
   `;

@@ -13,6 +13,7 @@
 // the thing people assume is shared.
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AGENTS, agentName } from "@/app/lib/agents";
 import Dispatch, { type Me } from "./dispatch";
 
@@ -62,9 +63,10 @@ export default function Chat({
   name: string;
   issue: number;
   initialAgent: string;
-  history: { agent: string; messages: Msg[]; before?: string };
+  history: { agent: string; messages: Msg[]; before?: string; archived?: boolean };
   me: Me;
 }) {
+  const router = useRouter();
   const [agent, setAgent] = useState(initialAgent);
   const [msgs, setMsgs] = useState<Msg[]>(history.agent === initialAgent ? history.messages : []);
   const [draft, setDraft] = useState("");
@@ -73,6 +75,8 @@ export default function Chat({
   const [spent, setSpent] = useState(0);
   const [before, setBefore] = useState(history.before);
   const [reading, setReading] = useState(false);
+  const [archived, setArchived] = useState(history.archived ?? false);
+  const [archiveNotice, setArchiveNotice] = useState("");
   const preserveScroll = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -89,7 +93,7 @@ export default function Chat({
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || busy || reading || archived) return;
 
     setDraft("");
     setErr("");
@@ -179,6 +183,7 @@ export default function Chat({
     if (reading || busy) return;
     setReading(true);
     setErr("");
+    setArchiveNotice("");
     try {
       const query = new URLSearchParams({ repo: `${owner}/${name}`, issue: String(issue), agent: next });
       if (older) query.set("before", older);
@@ -188,7 +193,31 @@ export default function Chat({
       preserveScroll.current = !!older;
       setAgent(next);
       setBefore(page.before);
+      setArchived(page.archived ?? false);
       setMsgs((current) => older ? [...page.messages, ...current] : page.messages);
+    } catch (error) {
+      setErr((error as Error).message);
+    } finally {
+      setReading(false);
+    }
+  }
+
+  async function toggleArchive() {
+    if (busy || reading) return;
+    setReading(true);
+    setErr("");
+    setArchiveNotice("");
+    try {
+      const params = new URLSearchParams({ repo: `${owner}/${name}`, issue: String(issue), agent });
+      const response = await fetch(`/api/chat/history?${params}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived: !archived }), signal: AbortSignal.timeout(12_000),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data) throw new Error(data?.error ?? "Could not update this conversation. Try again.");
+      setArchived(data.archived);
+      setArchiveNotice(data.archived ? "Conversation archived. You can reopen it from Agents." : "Conversation restored.");
+      router.refresh();
     } catch (error) {
       setErr((error as Error).message);
     } finally {
@@ -203,7 +232,13 @@ export default function Chat({
           {AGENTS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
         {spent > 0 && <span className="muted small">{`$${spent.toFixed(4)} this session`}</span>}
+        {(msgs.length > 0 || archived) && <button type="button" className="flat chat-archive"
+          disabled={busy || reading} onClick={toggleArchive}>
+          {archived ? "Restore conversation" : "Archive conversation"}
+        </button>}
       </div>
+      {archiveNotice ? <p className="chat-archive-status" role="status">{archiveNotice}</p>
+        : archived && <p className="chat-archive-status" role="status">Conversation archived. Restore it to send a new message.</p>}
 
       <div className="msgs">
         {before && <button type="button" disabled={reading || busy} onClick={() => loadMessages(agent, before)}>
@@ -239,11 +274,11 @@ export default function Chat({
         <div ref={endRef} />
       </div>
 
-      {err && <div className="error">{err}</div>}
+      {err && <div className="error" role="alert">{err}</div>}
 
       {/* Where the conversation becomes work. The chat cannot change anything;
           this dispatches agent-run.yml, which can. */}
-      <Dispatch
+      {!archived && <Dispatch
         owner={owner}
         name={name}
         issue={issue}
@@ -263,12 +298,13 @@ export default function Chat({
             },
           ])
         }
-      />
+      />}
 
-      <form className="ask" onSubmit={send}>
+      {!archived && <form className="ask" onSubmit={send}>
         <textarea
           value={draft}
-          disabled={busy}
+          disabled={busy || reading}
+          aria-label={`Message for ${agentName(agent)}`}
           placeholder={`Ask ${agentName(agent)} about this task…`}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -278,8 +314,8 @@ export default function Chat({
           }}
           rows={2}
         />
-        <button className="go" disabled={busy || !draft.trim()}>{busy ? "…" : "Send"}</button>
-      </form>
+        <button className="go" disabled={busy || reading || !draft.trim()}>{busy ? "…" : "Send"}</button>
+      </form>}
 
       <p className="muted small" style={{ margin: 0 }}>
         This conversation is yours alone — not on the issue, not visible to your

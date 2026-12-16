@@ -19,13 +19,13 @@
 
 import Link from "next/link";
 import { auth } from "@/auth";
-import { sql } from "@/lib/db";
+import { sql, withUser } from "@/lib/db";
 import { loadChatPage, type ChatPage } from "@/app/lib/chat-page";
 import { repos } from "@/app/lib/repos";
 import { openWorkForAll } from "@/app/lib/work";
 import { AGENTS, CHAT_AGENTS, agentName, canDispatch } from "@/app/lib/agents";
 import { BASE_CSS } from "@/app/ui/base-css";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import Chat from "@/app/task/[owner]/[name]/[number]/chat";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +44,14 @@ export default async function AgentsPage({
   let myRuns: { id: string; agent: string; repo: string; issue_number: number; status: string;
     updated_at: string; logs_url: string | null; pr_url: string | null; cost_usd: number | null }[] = [];
   let runsError = "";
+  let archivedChats: { id: string; repo: string; issue_number: number; agent: string }[] = [];
+  let archivesError = false;
   if (session?.user?.id) {
+    const userId = session.user.id;
+    const archives = withUser(userId, role, (tx) => tx<typeof archivedChats>`
+      select id, repo, issue_number, agent from chat_thread
+      where user_id = ${userId} and archived_at is not null order by archived_at desc`)
+      .catch((error) => { console.error("Could not read archived chats", error); archivesError = true; return []; });
     try {
       myRuns = await sql<typeof myRuns>`
         select id, agent, repo, issue_number, status, coalesce(finished_at, started_at) as updated_at,
@@ -54,6 +61,7 @@ export default async function AgentsPage({
     } catch {
       runsError = "Your recent runs could not be loaded. Refresh to try again.";
     }
+    archivedChats = await archives;
   }
 
   // An unknown agent in the URL is not silently swapped for a working one —
@@ -124,17 +132,9 @@ export default async function AgentsPage({
   };
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>Agents</h1>
-          <p className="sub">
-            Ask an agent about a task, then hand it the work. Talking changes
-            nothing — the pull request is what changes anything.
-          </p>
-          <Nav current="agents" role={role} email={session?.user?.email} />
-        </div>
-      </header>
+    <main className="wrap portal-page">
+      <PortalHeader current="agents" role={role} email={session?.user?.email} title="Agents"
+        description=<>Ask an agent about a task, then hand it the work. Talking changes nothing — the pull request is what changes anything.</> />
 
       <section className="card" aria-labelledby="my-runs">
         <h2 id="my-runs">My recent runs</h2>
@@ -150,6 +150,18 @@ export default async function AgentsPage({
           </div>
         ))}
       </section>
+
+      <details className="card archived-chats">
+        <summary>Archived conversations{archivedChats.length ? ` (${archivedChats.length})` : ""}</summary>
+        {archivesError ? <p role="alert">Archived conversations could not be loaded.</p>
+          : archivedChats.length ? <ul>{archivedChats.map((chat) => (
+            <li key={chat.id}>
+              <Link href={`/task/${chat.repo.split("/").map(encodeURIComponent).join("/")}/${chat.issue_number}?agent=${encodeURIComponent(chat.agent)}#talk-to-agent`}>
+                {agentName(chat.agent)} · {chat.repo}#{chat.issue_number}
+              </Link>
+            </li>
+          ))}</ul> : <p>No archived conversations.</p>}
+      </details>
 
       {badAgent && (
         <div className="error">

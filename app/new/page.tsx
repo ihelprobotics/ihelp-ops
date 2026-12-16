@@ -14,7 +14,7 @@
 // anyone on GitHub with no knowledge that this platform exists.
 
 import { auth } from "@/auth";
-import Nav from "@/app/ui/nav";
+import PortalHeader from "@/app/ui/portal-header";
 import { BASE_CSS } from "@/app/ui/base-css";
 import { repos, type Repo } from "@/app/lib/repos";
 import { ghFetch } from "@/app/lib/github";
@@ -74,12 +74,9 @@ export default async function NewTaskPage() {
   const defaultRepo = list.some((r) => r.full === preferred) ? preferred : list[0]?.full ?? "";
 
   return (
-    <main className="wrap">
+    <main className="wrap portal-page">
       <style dangerouslySetInnerHTML={{ __html: BASE_CSS + PAGE_CSS }} />
-      <header className="top">
-        <h1>Open a task</h1>
-          <Nav current="new" role={role} email={session?.user?.email} />
-      </header>
+      <PortalHeader current="new" role={role} email={session?.user?.email} title="Open a task" />
 
       {error ? (
         <div className="error">{error}</div>
