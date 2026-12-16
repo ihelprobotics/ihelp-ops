@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { MAX_ASSESSMENT_FILE_BYTES, MAX_ASSESSMENT_FILES } from "@/app/lib/assessment-model";
 import { postAssessment } from "./assessment-action";
+import { announceNavigation } from "@/app/ui/navigation-progress";
 
 type Upload = { position: number; url: string; contentType: string; filename: string; size: number };
 type Preparation = { published: boolean; uploads: Upload[]; completed: Pick<Upload, "position" | "filename">[] };
@@ -87,8 +88,10 @@ export default function AssessmentPublisher({ existing, revision }: {
       }
       form.reset();
       draft.current = null;
-      if (revision || existing) router.replace("/assessments?section=tasks");
-      else {
+      if (revision || existing) {
+        announceNavigation("/assessments?section=tasks");
+        router.replace("/assessments?section=tasks");
+      } else {
         setStatus({ error: false, text: "Task published." });
         router.refresh();
       }

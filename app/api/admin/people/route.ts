@@ -3,9 +3,10 @@ import { auth } from "@/auth";
 import { sql } from "@/lib/db";
 import { normalizeEmail } from "@/app/lib/access-policy";
 import { isAdmin, isValidEmail, isValidGitHubLogin, ROLES } from "@/app/lib/roles";
+import { githubLoginInUse } from "@/app/lib/dashboard-github-login";
 
-export async function POST(request: Request) {
-  const session = await auth();
+export const POST = auth(async (request) => {
+  const session = request.auth;
   if (!session?.user?.id || !isAdmin(session.user.role ?? "")) {
     return NextResponse.json({ error: "Sign in as a CTO or founder to approve dashboard accounts." }, { status: 403 });
   }
@@ -26,9 +27,8 @@ export async function POST(request: Request) {
       const [registered] = await tx`select id from app_user where lower(email) = ${email}
         union all select id from assessment_candidate where email = ${email} limit 1`;
       if (registered) return { status: 409, error: "That email is already registered. Open its existing account or candidate record." };
-      if (login) {
-        const [owner] = await tx`select id from app_user where lower(gh_login) = lower(${login})`;
-        if (owner) return { status: 409, error: "That GitHub username is linked to another dashboard account." };
+      if (login && await githubLoginInUse(tx, login)) {
+        return { status: 409, error: "That GitHub username belongs to another account or an active assessment invitation." };
       }
       const [person] = await tx<{ id: string }[]>`insert into app_user (email, gh_login, role)
         values (${email}, ${login}, ${role}) returning id`;
@@ -44,4 +44,4 @@ export async function POST(request: Request) {
     console.error("Dashboard account approval failed", (error as { code?: string }).code);
     return NextResponse.json({ error: "Could not approve the account. Check the database and try again." }, { status: 503 });
   }
-}
+});

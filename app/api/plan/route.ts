@@ -88,8 +88,8 @@ If the request is too vague to break down, say so in the summary and return one
 task: writing down the decision that has to be made first. Guessing produces
 issues that look finished and are not, which is worse than saying you cannot.`;
 
-export async function POST(req: Request) {
-  const session = await auth();
+export const POST = auth(async (req) => {
+  const session = req.auth;
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
@@ -214,4 +214,4 @@ export async function POST(req: Request) {
     // should not have to infer it: nothing has been created.
     created: false,
   });
-}
+});

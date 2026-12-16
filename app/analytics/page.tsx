@@ -10,7 +10,7 @@
 // is on and what exists.
 
 import Link from "next/link";
-import { auth } from "@/auth";
+import { requireDashboardSession } from "@/app/lib/page-session";
 import { loadAnalytics, STALL_DAYS } from "@/app/lib/analytics";
 import { repos } from "@/app/lib/repos";
 import { stageLabel } from "@/app/lib/progress";
@@ -24,7 +24,7 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
 const pct = (part: number, whole: number) => (whole === 0 ? "—" : `${Math.round((part / whole) * 100)}%`);
 
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ repo?: string; range?: string }> }) {
-  const session = await auth();
+  const session = await requireDashboardSession();
   const filters = await searchParams;
   const range = ["7", "30", "90"].includes(filters.range ?? "") ? filters.range! : "";
   // The Admin link, shown only to those it is for. The page itself checks too.

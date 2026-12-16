@@ -4,8 +4,6 @@ import { authConfig } from "@/auth.config";
 import { loadAccessIdentity, recordGoogleSignIn } from "@/app/lib/access-identity";
 import { assessmentOnlyPath } from "@/app/lib/access-policy";
 import { SignInUnavailable } from "@/app/lib/signin-error";
-import { canManageAssessments } from "@/app/lib/roles";
-import { contentSecurityPolicy, storageUploadOrigin } from "@/lib/content-security-policy.mjs";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
@@ -27,12 +25,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return api
           ? NextResponse.json({ error: "Your account can only access the assessment workspace." }, { status: 403 })
           : NextResponse.redirect(new URL("/assessment", request.url), 303);
-      }
-      if (path === "/assessments" || path === "/assessments/") {
-        const origin = canManageAssessments(auth.user.role ?? "") ? storageUploadOrigin(process.env.SUPABASE_URL) : undefined;
-        const response = NextResponse.next();
-        response.headers.set("Content-Security-Policy", contentSecurityPolicy(origin));
-        return response;
       }
       return true;
     },

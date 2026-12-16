@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { auth } from "@/auth";
+import { requireDashboardSession } from "@/app/lib/page-session";
 import { assessmentStaffActor } from "@/app/lib/assessment-actors";
 import { assessmentCandidateDirectory, assessmentReviewers, assessmentTaskLibrary } from "@/app/lib/assessment-data";
 import type { AssessmentActor } from "@/app/lib/assessment-model";
@@ -13,6 +12,7 @@ import CandidateDetail from "./candidate-detail";
 import Invitations from "./invitations";
 import TaskLibrary from "./task-library";
 import SectionError from "./section-error";
+import { LoadingIndicator } from "@/app/ui/loading-indicator";
 
 export const metadata = { title: "Manage assessments | iHelp Ops" };
 export const dynamic = "force-dynamic";
@@ -86,11 +86,15 @@ async function renderSection({ actor, section, query }: SectionProps) {
 export default async function AssessmentManagementPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
-  if (session.user.accessUnavailable) redirect("/login?error=Configuration");
-  if (session.user.access === "assessment") redirect("/assessment");
-  if (session.user.access !== "dashboard" || !canManageAssessments(session.user.role ?? "")) redirect("/");
+  const session = await requireDashboardSession();
+  if (!canManageAssessments(session.user.role)) return (
+    <main className="wrap portal-page">
+      <PortalHeader current="board" role={session.user.role} email={session.user.email} title="Assessment access" />
+      <p className="notice">Assessments are available to leads, the CTO, and the founder. If you manage assessments, ask an administrator to check your account role.</p>
+      <Link href="/">Return to Board</Link>
+      <style dangerouslySetInnerHTML={{ __html: STAFF_ASSESSMENT_CSS }} />
+    </main>
+  );
   const actor = assessmentStaffActor(session);
   const params = await searchParams;
   const query: AssessmentQuery = {};
@@ -111,7 +115,7 @@ export default async function AssessmentManagementPage({ searchParams }: {
         ))}
       </nav>
 
-      <Suspense key={assessmentHref(query)} fallback={<p role="status">Loading assessment section…</p>}>
+      <Suspense key={assessmentHref(query)} fallback={<LoadingIndicator label="Loading assessment section…" />}>
         <SectionError key={assessmentHref(query)}>
           <AssessmentSection actor={actor} section={section} query={query} />
         </SectionError>

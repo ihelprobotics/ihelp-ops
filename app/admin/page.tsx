@@ -9,7 +9,7 @@
 // then nobody can answer "what can a lead actually do" without reading source.
 // Each row names where it is enforced, so a reader can go and confirm it.
 
-import { auth } from "@/auth";
+import { requireDashboardSession } from "@/app/lib/page-session";
 import { sql } from "@/lib/db";
 import { isAdmin, PERMISSIONS, ROLES } from "@/app/lib/roles";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminPage({ searchParams }: {
   searchParams: Promise<{ q?: string; role?: string; status?: string }>;
 }) {
-  const session = await auth();
+  const session = await requireDashboardSession();
   const filters = await searchParams;
   const query = typeof filters.q === "string" ? filters.q.trim().slice(0, 120) : "";
   const roleFilter = ROLES.find((role) => role === filters.role) ?? "";

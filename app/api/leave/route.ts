@@ -15,8 +15,8 @@ import { loadViewer } from "@/app/lib/people";
 import { clashingRequests } from "@/app/lib/leave-data";
 import { validateLeave, daysOf, countsAgainstBalance } from "@/app/lib/leave";
 
-export async function POST(req: Request) {
-  const session = await auth();
+export const POST = auth(async (req) => {
+  const session = req.auth;
   if (!session?.user?.email) {
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
@@ -82,4 +82,4 @@ export async function POST(req: Request) {
       { status: 500 }
     );
   }
-}
+});

@@ -13,7 +13,7 @@
 // states. The issue it creates is an ordinary issue, readable and editable by
 // anyone on GitHub with no knowledge that this platform exists.
 
-import { auth } from "@/auth";
+import { requireDashboardSession } from "@/app/lib/page-session";
 import PortalHeader from "@/app/ui/portal-header";
 import { BASE_CSS } from "@/app/ui/base-css";
 import { repos, type Repo } from "@/app/lib/repos";
@@ -54,7 +54,7 @@ async function reposWithAgents(list: Repo[]): Promise<string[]> {
 }
 
 export default async function NewTaskPage() {
-  const session = await auth();
+  const session = await requireDashboardSession();
   const role = session?.user?.role ?? "";
   const login = session?.user?.login ?? null;
 
@@ -66,7 +66,7 @@ export default async function NewTaskPage() {
     error = e?.message ?? String(e);
   }
 
-  const withAgents = list.length ? await reposWithAgents(list) : [];
+  const withAgents = login && list.length ? await reposWithAgents(list) : [];
 
   // The repository somebody most likely wants is the one the platform itself
   // is configured around, if it is on the list at all.
@@ -89,11 +89,7 @@ export default async function NewTaskPage() {
       ) : !login ? (
         <div className="notice">
           <p style={{ margin: 0 }}>
-            Link your GitHub account before opening a task. A task is a GitHub
-            issue, and everything that happens to one afterwards — who holds it,
-            whose commits count towards it, who may approve it — is attributed
-            by GitHub login. Without one the task could be created and then
-            given to nobody.
+            Your portal account has no GitHub username linked. Ask an administrator to add it under Admin → People so new GitHub issues can be attributed to you.
           </p>
         </div>
       ) : (

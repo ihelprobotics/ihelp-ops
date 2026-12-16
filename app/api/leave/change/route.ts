@@ -4,8 +4,8 @@ import { validateLeave } from "@/app/lib/leave";
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-export async function POST(request: Request) {
-  const session = await auth();
+export const POST = auth(async (request) => {
+  const session = request.auth;
   if (!session?.user.id || !session.user.role) {
     return Response.json({ error: "Sign in to change approved leave." }, { status: 401 });
   }
@@ -34,4 +34,4 @@ export async function POST(request: Request) {
     if (failure.code === "23505") return Response.json({ error: "A date change is already awaiting review." }, { status: 409 });
     return Response.json({ error: "Could not save the leave change. Try again." }, { status: 503 });
   }
-}
+});

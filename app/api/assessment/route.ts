@@ -10,7 +10,7 @@ import {
   updateCandidateGitHub,
 } from "@/app/lib/assessment-work";
 
-export async function POST(request: Request) {
+export const POST = auth(async (request) => {
   try {
     if (!request.headers.get("content-type")?.startsWith("application/json")) {
       throw new AssessmentError("Send the assessment change as JSON.", 415);
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
       throw new AssessmentError("The assessment form could not be read. Check it and try again.");
     }
     const body = data as Record<string, unknown>;
-    const session = await auth();
+    const session = request.auth;
     if (body.action === "claim") {
       await claimAssessment(assessmentCandidateActor(session), body.taskId);
     } else if (body.action === "submit") {
@@ -51,4 +51,4 @@ export async function POST(request: Request) {
   } catch (error) {
     return assessmentErrorResponse(error);
   }
-}
+});

@@ -18,7 +18,7 @@
 // asks for both, in that order, and says so plainly when one is missing.
 
 import Link from "next/link";
-import { auth } from "@/auth";
+import { requireDashboardSession } from "@/app/lib/page-session";
 import { sql, withUser } from "@/lib/db";
 import { loadChatPage, type ChatPage } from "@/app/lib/chat-page";
 import { repos } from "@/app/lib/repos";
@@ -37,7 +37,7 @@ export default async function AgentsPage({
 }: {
   searchParams: Promise<Search>;
 }) {
-  const session = await auth();
+  const session = await requireDashboardSession();
   const role = session?.user?.role ?? "";
   const sp = await searchParams;
   const query = typeof sp.q === "string" ? sp.q.trim().slice(0, 120) : "";

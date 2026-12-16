@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { auth } from "@/auth";
+import { requirePortalSession } from "@/app/lib/page-session";
 import PortalHeader from "@/app/ui/portal-header";
 import { assessmentCandidateActor } from "@/app/lib/assessment-actors";
 import { assessmentHistory, assessmentWorkspace } from "@/app/lib/assessment-data";
@@ -29,8 +29,7 @@ const NEXT_STEP = {
 };
 
 export default async function AssessmentPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
+  const session = await requirePortalSession(true);
   if (session.user.access === "dashboard") {
     if (!session.user.id || !session.user.role) redirect("/");
     const history = await assessmentHistory({ id: session.user.id, role: session.user.role });

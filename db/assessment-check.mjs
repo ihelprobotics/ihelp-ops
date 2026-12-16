@@ -221,11 +221,67 @@ try {
   const health = await fetch(base + "/api/health");
   assert.equal(health.status, 200);
   assert.equal((await health.json()).checks.database.ok, true);
+  // Allow one account lookup per request. A second lookup simulates the
+  // intermittent failure after middleware already accepted the same session.
+  await sql.unsafe(`
+    create sequence portal_fixture_lookup;
+    alter table app_user rename to portal_fixture_users;
+    create function portal_fixture_once(text) returns boolean language plpgsql volatile as $$
+    begin
+      if $1 like '%-cto@example.com' and nextval('portal_fixture_lookup') > 1 then
+        raise exception 'fixture account lookup unavailable' using errcode = '08006';
+      end if;
+      return true;
+    end
+    $$;
+    create view app_user as select * from portal_fixture_users where portal_fixture_once(email);
+  `);
+  try {
+    const newTask = await request("/new", "cto");
+    const html = await newTask.text();
+    assert.equal(newTask.status, 200);
+    assert.match(html, /id="title"/, "A linked CTO must reach the New task form");
+    assert.match(html, /href="\/assessments"/);
+    await sql`select setval('portal_fixture_lookup', 1, false)`;
+    const board = await request("/", "cto");
+    assert.equal(board.status, 200);
+    assert.match(await board.text(), /href="\/assessments"/);
+    await sql`select setval('portal_fixture_lookup', 1, false)`;
+    const tasks = await request("/api/tasks", "cto");
+    assert.equal(tasks.status, 200);
+    assert.match(tasks.headers.get("set-cookie") ?? "", /authjs\.session-token=/, "Active API requests renew the sign-in cookie");
+    const failed = await request("/me", "cto");
+    assert.equal(new URL(failed.headers.get("location"), base).search, "?error=Configuration");
+    assert.equal((await request("/api/tasks", "cto")).status, 503);
+    await sql`select setval('portal_fixture_lookup', 1, false)`;
+    const assessment = await request("/api/assessment", "cto", { action: "unknown" });
+    assert.equal(assessment.status, 400, "A single lookup should reach assessment input validation");
+  } finally {
+    await sql.unsafe(`
+      drop view app_user;
+      alter table portal_fixture_users rename to app_user;
+      drop function portal_fixture_once(text);
+      drop sequence portal_fixture_lookup;
+    `);
+  }
+  ok("a signed-in CTO retains their GitHub identity and Assessments navigation with one account lookup");
+  const profile = await request("/me", "cto");
+  assert.equal(profile.status, 200);
+  assert.match(await profile.text(), /href="\/assessments"/);
   assert.equal((await request("/", "member")).status, 200);
   assert.equal((await request("/api/tasks", "candidate1")).status, 401);
   await action("lead", { action: "preapprove", email: email("newmember") }, 403);
   await action("cto", { action: "preapprove", email: email("newmember") });
   assert.equal((await request("/", "newmember")).status, 200);
+  const approvedSignIn = await googleSignIn("newmember");
+  assert.equal(approvedSignIn.final.pathname, "/");
+  const accountTasks = await fetch(base + "/api/tasks", { headers: { cookie: approvedSignIn.cookie } });
+  assert.equal(accountTasks.status, 200);
+  const issuedCookie = accountTasks.headers.getSetCookie()
+    .find((value) => value.startsWith(salt + "="))?.split(";")[0];
+  assert.ok(issuedCookie, "A signed-in account should get a refreshed cookie from a protected route");
+  const signedInProfile = await fetch(base + "/me", { headers: { cookie: issuedCookie }, redirect: "manual" });
+  assert.equal(signedInProfile.status, 200, "The refreshed session cookie should work on the profile page");
   ok("active members keep access, and pre-approval is required for new members");
 
   for (const name of ["candidate1", "candidate2"]) {
@@ -235,8 +291,22 @@ try {
     assert.equal(signedIn.final.pathname, "/");
     const firstVisit = await fetch(base + "/", { headers: { cookie: signedIn.cookie }, redirect: "manual" });
     assert.equal(new URL(firstVisit.headers.get("location"), base).pathname, "/assessment");
+    for (const page of ["/new", "/me", "/team", "/assessments"]) {
+      const restricted = await fetch(base + page, { headers: { cookie: signedIn.cookie }, redirect: "manual" });
+      assert.equal(new URL(restricted.headers.get("location"), base).pathname, "/assessment");
+    }
+    assert.equal((await fetch(base + "/api/tasks", { headers: { cookie: signedIn.cookie } })).status, 403);
     assert.equal((await googleSignIn(name, true, subject("reassigned"))).final.searchParams.get("error"), "AccessDenied");
   }
+  const reservedLogin = await request("/api/admin/people", "cto", {
+    email: email("unrelated-account"), githubLogin: login("candidate1"), role: "member",
+  });
+  assert.equal(reservedLogin.status, 409, "An active candidate's GitHub username remains reserved until confirmation");
+  const [memberAccount] = await sql`select id from app_user where email = ${email("member")}`;
+  const reservedEdit = await request(`/api/admin/people/${memberAccount.id}`, "cto", {
+    gh_login: login("candidate1"),
+  });
+  assert.equal(reservedEdit.status, 409, "An existing member cannot be assigned an active candidate's GitHub username");
   assert.equal((await googleSignIn("unknown")).final.searchParams.get("error"), "AccessDenied");
   const [directory] = await sql`select count(*)::int as n from app_user where email in (${email("candidate1")}, ${email("candidate2")})`;
   assert.equal(directory.n, 0);
@@ -252,7 +322,7 @@ try {
   assert.match(await candidatePage.text(), /Assessment workspace/);
   for (const path of ["/", "/team", "/assessments", "/admin", "/new"]) {
     const res = await request(path, "candidate1");
-    assert.equal(res.status, path === "/assessments" ? 307 : 303, path);
+    assert.equal(res.status, 307, path);
     assert.equal(new URL(res.headers.get("location"), base).pathname, "/assessment");
   }
   assert.equal((await request("/api/tasks", "candidate1")).status, 403);
@@ -276,7 +346,7 @@ try {
   const staffTab = await rsc("lead");
   assert.match(staffTab.headers.get("content-type") ?? "", /text\/x-component/);
   assert.match(await staffTab.text(), /Exclusive briefing/);
-  for (const [name, destination] of [[undefined, "/login"], ["candidate1", "/assessment"], ["member", "/"]]) {
+  for (const [name, destination] of [[undefined, "/login"], ["candidate1", "/assessment"]]) {
     const response = await rsc(name);
     const body = await response.text();
     const redirectedTo = response.headers.get("location");
@@ -284,6 +354,9 @@ try {
     else assert.ok(body.includes(`NEXT_REDIRECT;replace;${destination};`), "Expected the tab to redirect");
     assert.doesNotMatch(body, /Exclusive briefing/);
   }
+  const unprivilegedTab = await (await rsc("member")).text();
+  assert.match(unprivilegedTab, /Assessments are available to leads/);
+  assert.doesNotMatch(unprivilegedTab, /Exclusive briefing/);
   const taskList = await (await request("/assessments?section=tasks", "lead")).text();
   assert.match(taskList, /Exclusive briefing/);
   assert.doesNotMatch(taskList, new RegExp(file));
@@ -399,7 +472,8 @@ try {
   const candidateDetail = await (await request("/assessments?candidate=" + second.candidate_id, "lead")).text();
   assert.match(candidateDetail, /I verified the GitHub username/);
   assert.match(candidateDetail, /Open submission/);
-  assert.equal((await request("/", other)).status, 303);
+  const pendingConfirmation = await request("/", other);
+  assert.equal(new URL(pendingConfirmation.headers.get("location"), base).pathname, "/assessment");
   assert.match(await (await request("/assessment", other)).text(), /Internship confirmation pending/);
   const liveCookie = await cookie(other);
   await action("lead", { action: "updateGitHub", candidateId: second.candidate_id, githubLogin: login("confirmed") });
@@ -655,7 +729,7 @@ try {
   ok("agent runs enforce the limit, recover expired dispatches, and keep the first terminal result");
 
   const attentionResponse = await request("/api/attention", "cto");
-  assert.match(attentionResponse.headers.get("server-timing"), /auth;dur=.*db;dur=.*github;dur=/);
+  assert.match(attentionResponse.headers.get("server-timing"), /db;dur=.*github;dur=/);
   const attention = await attentionResponse.json();
   assert.deepEqual(attention.reviews.map((review) => review.label), ["assessment-fixture/board#42", "assessment-fixture/board#43"]);
   assert.deepEqual((await (await request("/api/attention", "member")).json()).reviews, []);

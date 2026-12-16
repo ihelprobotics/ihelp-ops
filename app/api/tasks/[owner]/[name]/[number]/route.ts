@@ -21,8 +21,8 @@ import { forgetWork } from "@/app/lib/work";
 
 type Ctx = { params: Promise<{ owner: string; name: string; number: string }> };
 
-export async function POST(req: Request, { params }: Ctx) {
-  const session = await auth();
+export const POST = auth(async (req, { params }: Ctx) => {
+  const session = req.auth;
   if (!session?.user?.email) {
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
@@ -180,7 +180,7 @@ export async function POST(req: Request, { params }: Ctx) {
     // message straight through is the whole point of writing them that way.
     return NextResponse.json({ error: e?.message ?? String(e) }, { status: 502 });
   }
-}
+});
 
 async function issueTitle(repo: string, issue: number): Promise<string> {
   const { body } = await ghFetch(`/repos/${repo}/issues/${issue}`);

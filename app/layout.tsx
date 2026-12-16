@@ -1,4 +1,6 @@
 import "./ui/theme.css";
+import { Suspense } from "react";
+import NavigationProgress from "./ui/navigation-progress";
 
 export const metadata = { title: "iHelp Ops", description: "Humans and agents, one board" };
 
@@ -11,7 +13,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: restoreAppearance }} /></head>
-      <body>{children}</body>
+      <body>
+        <Suspense fallback={null}><NavigationProgress /></Suspense>
+        {children}
+      </body>
     </html>
   );
 }

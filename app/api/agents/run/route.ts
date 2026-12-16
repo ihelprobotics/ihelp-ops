@@ -15,8 +15,8 @@ import { parseRepo, repoFromPath } from "@/app/lib/repos";
 // cannot disagree about which agents exist.
 import { TIERS, HUMAN_OWNER_ONLY, BRIEF_LIMIT } from "@/app/lib/agents";
 
-export async function POST(req: Request) {
-  const session = await auth();
+export const POST = auth(async (req) => {
+  const session = req.auth;
   if (!session?.user?.login) {
     return NextResponse.json({ error: "Sign in with GitHub first." }, { status: 401 });
   }
@@ -167,4 +167,4 @@ export async function POST(req: Request) {
     status,
     message: `GitHub accepted the ${agent} run for ${repo}#${issue}. Check the workflow for progress and results.`,
   });
-}
+});

@@ -17,6 +17,7 @@
 
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { githubLoginInUse } from "@/app/lib/dashboard-github-login";
 import { sql } from "@/lib/db";
 import { validatePersonPatch, isAdmin, type PersonPatch } from "@/app/lib/roles";
 
@@ -24,8 +25,8 @@ type Ctx = { params: Promise<{ id: string }> };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function POST(req: Request, { params }: Ctx) {
-  const session = await auth();
+export const POST = auth(async (req, { params }: Ctx) => {
+  const session = req.auth;
   if (!session?.user?.email) {
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
@@ -124,8 +125,9 @@ export async function POST(req: Request, { params }: Ctx) {
       if (refusalNow) return { error: refusalNow };
       if (patch.gh_login) {
         await tx`select pg_advisory_xact_lock(hashtextextended('assessment:github:' || lower(${patch.gh_login}), 0))`;
-        const [owner] = await tx`select id from app_user where lower(gh_login) = lower(${patch.gh_login}) and id <> ${id}`;
-        if (owner) return { conflict: "That GitHub username is already linked to another dashboard account." };
+        if (await githubLoginInUse(tx, patch.gh_login, id)) {
+          return { conflict: "That GitHub username belongs to another account or an active assessment invitation." };
+        }
       }
       if (Object.keys(patch).some((key) => (subject[key] ?? null) !== (current[key] ?? null))) {
         return { conflict: "This account changed while you were editing it. Reload Admin before saving." };
@@ -160,4 +162,4 @@ export async function POST(req: Request, { params }: Ctx) {
       { status: 400 }
     );
   }
-}
+});

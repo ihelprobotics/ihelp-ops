@@ -11,7 +11,7 @@
 // identically is how people end up believing a colleague has no record.
 
 import { notFound } from "next/navigation";
-import { auth } from "@/auth";
+import { requireDashboardSession } from "@/app/lib/page-session";
 import { loadPerson } from "@/app/lib/person";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
 import PortalHeader from "@/app/ui/portal-header";
@@ -23,8 +23,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function PersonPage({ params }: { params: Promise<{ id: string }> }) {
   const id = (await params).id;
-  const session = await auth();
-  const role = session?.user?.role ?? "";
+  const session = await requireDashboardSession();
+  const { id: viewerId, role, email } = session.user;
 
   // Postgres answers a malformed uuid with "invalid input syntax for type
   // uuid", which is a message about a parser rather than about the page.
@@ -33,20 +33,14 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
   let view: Awaited<ReturnType<typeof loadPerson>> = null;
   let error = "";
 
-  if (!session?.user?.id) {
-    error = session?.user
-      ? "Your session carries no account id, so row-level security has nothing to apply and every read fails closed. Sign out and back in."
-      : "Sign in to see this page.";
-  } else {
-    try {
-      view = await loadPerson({ id: session.user.id, role: session.user.role ?? "member" }, id);
-    } catch (e: any) {
-      error = e?.message ?? String(e);
-    }
+  try {
+    view = await loadPerson({ id: viewerId, role }, id);
+  } catch {
+    error = "This profile could not be loaded. Refresh this page to try again.";
   }
 
   if (!error && !view) notFound();
-  if (view) return <Person view={view} self={view.isSelf} role={role} email={session?.user?.email} />;
+  if (view) return <Person view={view} self={view.isSelf} role={role} email={email} />;
 
   return (
     <main className="wrap portal-page">

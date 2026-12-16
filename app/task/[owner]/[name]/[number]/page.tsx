@@ -18,7 +18,7 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { auth } from "@/auth";
+import { requireDashboardSession } from "@/app/lib/page-session";
 import PortalHeader from "@/app/ui/portal-header";
 import { loadTask } from "@/app/lib/task";
 import { repoFromPath } from "@/app/lib/repos";
@@ -43,7 +43,7 @@ export default async function TaskPage({
 }) {
   const p = await params;
   const n = Number(p.number);
-  const session = await auth();
+  const session = await requireDashboardSession();
 
   if (!Number.isInteger(n) || n < 1) notFound();
 
