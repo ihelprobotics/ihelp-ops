@@ -1,11 +1,11 @@
 import { auth } from "@/auth";
+import type { Session } from "next-auth";
 import { CHAT_AGENTS } from "@/app/lib/agents";
 import { loadChatPage } from "@/app/lib/chat-page";
 import { repos } from "@/app/lib/repos";
 import { withUser } from "@/lib/db";
 
-async function conversationRequest(request: Request) {
-  const session = await auth();
+async function conversationRequest(request: Request, session: Session | null) {
   if (!session?.user.id || !session.user.role) return Response.json({ error: "Sign in to read your conversations." }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const repo = params.get("repo") ?? "";
@@ -20,9 +20,9 @@ async function conversationRequest(request: Request) {
   return { viewer: { id: session.user.id, role: session.user.role }, repo, issue, agent, before };
 }
 
-export async function GET(request: Request) {
+export const GET = auth(async (request) => {
   try {
-    const input = await conversationRequest(request);
+    const input = await conversationRequest(request, request.auth);
     if (input instanceof Response) return input;
     const { viewer, repo, issue, agent, before } = input;
     return Response.json(await loadChatPage(viewer, repo, issue, agent, before),
@@ -31,13 +31,13 @@ export async function GET(request: Request) {
     console.error("Could not load chat history", error);
     return Response.json({ error: "Conversation history could not be loaded. Try again." }, { status: 503 });
   }
-}
+});
 
-export async function PATCH(request: Request) {
+export const PATCH = auth(async (request) => {
   const body = await request.json().catch(() => null);
   if (typeof body?.archived !== "boolean") return Response.json({ error: "Choose whether to archive or restore the conversation." }, { status: 400 });
   try {
-    const input = await conversationRequest(request);
+    const input = await conversationRequest(request, request.auth);
     if (input instanceof Response) return input;
     const { viewer, repo, issue, agent } = input;
     const [thread] = await withUser(viewer.id, viewer.role, (tx) => tx<{ archived: boolean }[]>`
@@ -49,4 +49,4 @@ export async function PATCH(request: Request) {
     console.error("Could not change chat archive", error);
     return Response.json({ error: "The conversation could not be updated. Try again." }, { status: 503 });
   }
-}
+});

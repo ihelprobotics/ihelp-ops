@@ -1,9 +1,8 @@
-import { auth } from "@/auth";
+import type { Session } from "next-auth";
 
-export async function requireDashboardApiSession() {
-  const session = await auth();
+export function requireDashboardApiSession(session: Session | null) {
   if (session?.user.accessUnavailable) {
-    return Response.json({ error: "Account access could not be checked. Try again shortly." }, { status: 503 });
+    return Response.json({ error: "Account access could not be checked. Try again or ask an administrator to check the database and sign-in setup." }, { status: 503 });
   }
   if (session?.user.access === "assessment") {
     return Response.json({ error: "Your account can only access the assessment workspace." }, { status: 403 });

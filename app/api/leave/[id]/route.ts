@@ -29,8 +29,8 @@ async function leaveChanged(id: string, viewer: { id: string; role: string }) {
   }, { status: 409 });
 }
 
-export async function POST(req: Request, { params }: Ctx) {
-  const session = await auth();
+export const POST = auth(async (req, { params }: Ctx) => {
+  const session = req.auth;
   if (!session?.user?.email) {
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
@@ -128,4 +128,4 @@ export async function POST(req: Request, { params }: Ctx) {
         ? `Approved. ${request.requester_name ?? "They"} will appear in on_leave_today from ${request.starts_on}, and the daily digest will skip them rather than ask why nothing shipped.`
         : `Rejected, with your note. ${request.requester_name ?? "They"} can read it on their own leave page.`,
   });
-}
+});

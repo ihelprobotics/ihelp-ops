@@ -27,7 +27,7 @@ export default function NavigationProgress() {
 
     function start(url: URL) {
       if (url.origin !== window.location.origin || url.pathname.startsWith("/api/")) return;
-      if (url.pathname === window.location.pathname && url.search === window.location.search) return;
+      if (url.pathname === pathname && url.searchParams.toString() === query) return;
       clear();
       indicator.current?.removeAttribute("hidden");
       timeout = window.setTimeout(clear, 30_000);
@@ -45,15 +45,32 @@ export default function NavigationProgress() {
       start(new URL(href, window.location.href));
     }
 
+    function onSubmit(event: SubmitEvent) {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || (form.target && form.target !== "_self")) return;
+      if (form.dataset.portalDestination) {
+        start(new URL(form.dataset.portalDestination, window.location.href));
+      } else if (form.method === "get" && form.hasAttribute("action")) {
+        const destination = new URL(form.action);
+        const fields = new FormData(form, event.submitter);
+        destination.search = new URLSearchParams(Array.from(fields, ([name, value]) =>
+          [name, typeof value === "string" ? value : value.name])).toString();
+        start(destination);
+      }
+    }
+
+    const onHistory = () => start(new URL(window.location.href));
     document.addEventListener("click", onClick, true);
+    document.addEventListener("submit", onSubmit, true);
     window.addEventListener(navigationEvent, onNavigation);
     window.addEventListener("pageshow", clear);
-    window.addEventListener("popstate", clear);
+    window.addEventListener("popstate", onHistory);
     return () => {
       document.removeEventListener("click", onClick, true);
+      document.removeEventListener("submit", onSubmit, true);
       window.removeEventListener(navigationEvent, onNavigation);
       window.removeEventListener("pageshow", clear);
-      window.removeEventListener("popstate", clear);
+      window.removeEventListener("popstate", onHistory);
       clear();
     };
   }, [pathname, query]);

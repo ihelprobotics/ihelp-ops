@@ -4,9 +4,9 @@ import { assessmentAttachment } from "@/app/lib/assessment-cards";
 import { assessmentErrorResponse } from "@/app/lib/assessment-response";
 import { canManageAssessments } from "@/app/lib/roles";
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export const GET = auth(async (_request, { params }: { params: Promise<{ id: string }> }) => {
   try {
-    const session = await auth();
+    const session = _request.auth;
     const { id } = await params;
     if (session?.user.access === "dashboard" && session.user.id && session.user.role && !canManageAssessments(session.user.role)) {
       return await assessmentAttachment({ id: session.user.id, role: session.user.role }, id, true);
@@ -16,4 +16,4 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   } catch (error) {
     return assessmentErrorResponse(error);
   }
-}
+});

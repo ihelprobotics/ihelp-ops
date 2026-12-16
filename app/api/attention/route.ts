@@ -1,4 +1,5 @@
 import { requireDashboardApiSession } from "@/app/lib/dashboard-api-session";
+import { auth } from "@/auth";
 import { withUser } from "@/lib/db";
 import { expectList, ghList } from "@/app/lib/github";
 import { repos } from "@/app/lib/repos";
@@ -21,15 +22,14 @@ async function requestedReviews(login?: string | null) {
   });
 }
 
-export async function GET() {
+export const GET = auth(async (request) => {
   const started = performance.now();
-  const session = await requireDashboardApiSession();
+  const session = requireDashboardApiSession(request.auth);
   if (session instanceof Response) return session;
   const user = session.user;
-  const authenticated = performance.now();
   let githubTime = 0;
   const reviews = requestedReviews(user.login).catch(() => null)
-    .finally(() => { githubTime = performance.now() - authenticated; });
+    .finally(() => { githubTime = performance.now() - started; });
   try {
     const [counts] = await withUser(user.id, user.role, (tx) => tx`
       select (
@@ -47,12 +47,12 @@ export async function GET() {
         select count(*)::int from assessment_attempt a join assessment_candidate c on a.candidate_id = c.id
         where a.state = 'approved' and c.state = 'invited'
       ) as confirmations`);
-    const dbTime = performance.now() - authenticated;
+    const dbTime = performance.now() - started;
     return Response.json({ ...counts, reviews: await reviews }, { headers: {
       "Cache-Control": "private, no-store",
-      "Server-Timing": `auth;dur=${(authenticated - started).toFixed(1)}, db;dur=${dbTime.toFixed(1)}, github;dur=${githubTime.toFixed(1)}`,
+      "Server-Timing": `db;dur=${dbTime.toFixed(1)}, github;dur=${githubTime.toFixed(1)}`,
     } });
   } catch {
     return Response.json({ error: "Could not check pending actions. Open the relevant section to try again." }, { status: 503 });
   }
-}
+});

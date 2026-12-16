@@ -17,6 +17,7 @@
 
 import { NextResponse } from "next/server";
 import { requireDashboardApiSession } from "@/app/lib/dashboard-api-session";
+import { auth } from "@/auth";
 import { sql } from "@/lib/db";
 import { stageOf, branchIsForTask } from "@/app/lib/progress";
 import { repos, taskHref, type Repo } from "@/app/lib/repos";
@@ -35,10 +36,9 @@ type Row = {
   updated_at: string;
 };
 
-export async function GET() {
+export const GET = auth(async (request) => {
   const started = performance.now();
-  const session = await requireDashboardApiSession();
-  const authenticated = performance.now();
+  const session = requireDashboardApiSession(request.auth);
   if (session instanceof Response) return session;
 
   let list: Repo[];
@@ -108,9 +108,9 @@ export async function GET() {
     events_recorded: events.length,
     tasks,
   }, { headers: {
-    "Server-Timing": `auth;dur=${(authenticated - started).toFixed(1)}, github;dur=${(loadedWork - authenticated).toFixed(1)}, db;dur=${(loadedEvidence - loadedWork).toFixed(1)}`,
+    "Server-Timing": `github;dur=${(loadedWork - started).toFixed(1)}, db;dur=${(loadedEvidence - loadedWork).toFixed(1)}`,
   } });
-}
+});
 
 /**
  * POST /api/tasks — open a task.
@@ -125,8 +125,8 @@ export async function GET() {
  * on behalf of somebody the rest of the system cannot identify puts a task on
  * the board that nobody can be given.
  */
-export async function POST(req: Request) {
-  const session = await requireDashboardApiSession();
+export const POST = auth(async (req) => {
+  const session = requireDashboardApiSession(req.auth);
   if (session instanceof Response) return session;
   if (!session.user.login) {
     return NextResponse.json(
@@ -212,4 +212,4 @@ export async function POST(req: Request) {
     assigned,
     assignError,
   }, { status: 201 });
-}
+});

@@ -30,8 +30,8 @@ import { MAX_STEPS, MAX_PROMPT } from "@/app/lib/plan-limits";
 
 export const maxDuration = 120;
 
-export async function POST(req: Request) {
-  const session = await auth();
+export const POST = auth(async (req) => {
+  const session = req.auth;
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   }
@@ -163,4 +163,4 @@ export async function POST(req: Request) {
     // makes a client discard a body that names real issue numbers.
     { status: opened.length === 0 ? 502 : 200 }
   );
-}
+});

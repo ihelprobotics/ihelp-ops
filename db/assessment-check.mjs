@@ -247,10 +247,15 @@ try {
     assert.equal(board.status, 200);
     assert.match(await board.text(), /href="\/assessments"/);
     await sql`select setval('portal_fixture_lookup', 1, false)`;
-    assert.equal((await request("/api/tasks", "cto")).status, 200);
+    const tasks = await request("/api/tasks", "cto");
+    assert.equal(tasks.status, 200);
+    assert.match(tasks.headers.get("set-cookie") ?? "", /authjs\.session-token=/, "Active API requests renew the sign-in cookie");
     const failed = await request("/me", "cto");
     assert.equal(new URL(failed.headers.get("location"), base).search, "?error=Configuration");
     assert.equal((await request("/api/tasks", "cto")).status, 503);
+    await sql`select setval('portal_fixture_lookup', 1, false)`;
+    const assessment = await request("/api/assessment", "cto", { action: "unknown" });
+    assert.equal(assessment.status, 400, "A single lookup should reach assessment input validation");
   } finally {
     await sql.unsafe(`
       drop view app_user;
@@ -268,6 +273,15 @@ try {
   await action("lead", { action: "preapprove", email: email("newmember") }, 403);
   await action("cto", { action: "preapprove", email: email("newmember") });
   assert.equal((await request("/", "newmember")).status, 200);
+  const approvedSignIn = await googleSignIn("newmember");
+  assert.equal(approvedSignIn.final.pathname, "/");
+  const accountTasks = await fetch(base + "/api/tasks", { headers: { cookie: approvedSignIn.cookie } });
+  assert.equal(accountTasks.status, 200);
+  const issuedCookie = accountTasks.headers.getSetCookie()
+    .find((value) => value.startsWith(salt + "="))?.split(";")[0];
+  assert.ok(issuedCookie, "A signed-in account should get a refreshed cookie from a protected route");
+  const signedInProfile = await fetch(base + "/me", { headers: { cookie: issuedCookie }, redirect: "manual" });
+  assert.equal(signedInProfile.status, 200, "The refreshed session cookie should work on the profile page");
   ok("active members keep access, and pre-approval is required for new members");
 
   for (const name of ["candidate1", "candidate2"]) {
@@ -284,6 +298,15 @@ try {
     assert.equal((await fetch(base + "/api/tasks", { headers: { cookie: signedIn.cookie } })).status, 403);
     assert.equal((await googleSignIn(name, true, subject("reassigned"))).final.searchParams.get("error"), "AccessDenied");
   }
+  const reservedLogin = await request("/api/admin/people", "cto", {
+    email: email("unrelated-account"), githubLogin: login("candidate1"), role: "member",
+  });
+  assert.equal(reservedLogin.status, 409, "An active candidate's GitHub username remains reserved until confirmation");
+  const [memberAccount] = await sql`select id from app_user where email = ${email("member")}`;
+  const reservedEdit = await request(`/api/admin/people/${memberAccount.id}`, "cto", {
+    gh_login: login("candidate1"),
+  });
+  assert.equal(reservedEdit.status, 409, "An existing member cannot be assigned an active candidate's GitHub username");
   assert.equal((await googleSignIn("unknown")).final.searchParams.get("error"), "AccessDenied");
   const [directory] = await sql`select count(*)::int as n from app_user where email in (${email("candidate1")}, ${email("candidate2")})`;
   assert.equal(directory.n, 0);
@@ -706,7 +729,7 @@ try {
   ok("agent runs enforce the limit, recover expired dispatches, and keep the first terminal result");
 
   const attentionResponse = await request("/api/attention", "cto");
-  assert.match(attentionResponse.headers.get("server-timing"), /auth;dur=.*db;dur=.*github;dur=/);
+  assert.match(attentionResponse.headers.get("server-timing"), /db;dur=.*github;dur=/);
   const attention = await attentionResponse.json();
   assert.deepEqual(attention.reviews.map((review) => review.label), ["assessment-fixture/board#42", "assessment-fixture/board#43"]);
   assert.deepEqual((await (await request("/api/attention", "member")).json()).reviews, []);

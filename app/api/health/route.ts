@@ -48,12 +48,16 @@ export async function GET() {
     const [row] = await sql<{ n: number }[]>`select count(*)::int as n from app_user where active`;
     // Check the shared sign-in query against the deployed schema without looking up a person's account.
     await loadAccessIdentity("");
-    const [portal] = await sql<{ exists: boolean }[]>`
-      select to_regprocedure('public.assessment_manage_published(uuid,text,uuid)') is not null
-        and to_regclass('public.leave_change_request') is not null
-        and to_regclass('public.assessment_original_briefing') is not null
-        and to_regclass('public.plan_issue_publication') is not null as exists`;
-    if (!portal.exists) throw new Error("Apply db/schema-portal-improvements.sql to the deployment database.");
+    const [portal] = await sql<{ missing: string[] }[]>`
+      select array_remove(array[
+        case when to_regprocedure('public.assessment_manage_published(uuid,text,uuid)') is null then 'assessment_manage_published' end,
+        case when to_regclass('public.leave_change_request') is null then 'leave_change_request' end,
+        case when to_regclass('public.assessment_original_briefing') is null then 'assessment_original_briefing' end,
+        case when to_regclass('public.plan_issue_publication') is null then 'plan_issue_publication' end
+      ], null) as missing`;
+    if (portal.missing.length) {
+      throw new Error(`Missing database objects: ${portal.missing.join(", ")}. Apply db/schema-portal-improvements.sql.`);
+    }
     checks.database = { ok: true, detail: `${row.n} active accounts, answered in ${Date.now() - started}ms` };
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;

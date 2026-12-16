@@ -29,8 +29,8 @@ const enc = new TextEncoder();
 const sse = (event: string, data: unknown) =>
   enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
-export async function POST(req: Request) {
-  const session = await auth();
+export const POST = auth(async (req) => {
+  const session = req.auth;
   if (!session?.user?.id) {
     return Response.json({ error: "Sign in first." }, { status: 401 });
   }
@@ -190,4 +190,4 @@ export async function POST(req: Request) {
       Connection: "keep-alive",
     },
   });
-}
+});
