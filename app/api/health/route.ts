@@ -46,8 +46,6 @@ export async function GET() {
   try {
     const started = Date.now();
     const [row] = await sql<{ n: number }[]>`select count(*)::int as n from app_user where active`;
-    // Check the shared sign-in query against the deployed schema without looking up a person's account.
-    await loadAccessIdentity("");
     const [portal] = await sql<{ missing: string[] }[]>`
       select array_remove(array[
         case when to_regprocedure('public.assessment_manage_published(uuid,text,uuid)') is null then 'assessment_manage_published' end,
@@ -65,6 +63,19 @@ export async function GET() {
       ? "A table or column required for sign-in is missing. Apply the README database migrations through db/schema-assessment.sql."
       : dbErrorMessage(error);
     checks.database = { ok: false, detail };
+  }
+
+  // Check the live session lookup and its connection, without a real account.
+  try {
+    const started = performance.now();
+    await loadAccessIdentity("");
+    checks.accountLookup = { ok: true, detail: `Answered in ${Math.round(performance.now() - started)}ms` };
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code ?? "unknown";
+    const detail = code === "42P01" || code === "42703"
+      ? `${dbErrorMessage(error)} Apply the database migrations through db/schema-assessment.sql.`
+      : `Account lookup failed (${code}). Check the Production Supabase connection and Vercel function logs.`;
+    checks.accountLookup = { ok: false, detail };
   }
 
   // ---- GitHub, and how much of the hour is left --------------------------

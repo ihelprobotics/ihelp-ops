@@ -6,31 +6,56 @@
 // this week. That is three facts and they are all artifacts.
 
 import Link from "next/link";
+import { Suspense } from "react";
 import { requireDashboardSession } from "@/app/lib/page-session";
 import { loadTeam } from "@/app/lib/people";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
 import PortalHeader from "@/app/ui/portal-header";
 import { upcomingLeave } from "@/app/lib/upcoming-leave";
 import Upcoming from "@/app/leave/upcoming";
+import { LoadingIndicator } from "@/app/ui/loading-indicator";
+import { createDatabaseClient, dbErrorMessage } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamPage({ searchParams }: {
-  searchParams: Promise<{ q?: string; pod?: string; lead?: string }>;
-}) {
-  const session = await requireDashboardSession();
+type TeamSearch = Promise<{ q?: string; pod?: string; lead?: string }>;
+
+export default async function TeamPage({ searchParams }: { searchParams: TeamSearch }) {
+  const session = await requireDashboardSession("/team");
+  return (
+    <main className="wrap portal-page">
+      <PortalHeader current="team" role={session.user.role} email={session.user.email} title="Team" />
+      <Suspense fallback={<LoadingIndicator label="Loading team and assigned work…" />}>
+        <TeamDirectory searchParams={searchParams} />
+      </Suspense>
+      <style dangerouslySetInnerHTML={{ __html: PEOPLE_CSS }} />
+    </main>
+  );
+}
+
+async function TeamDirectory({ searchParams }: { searchParams: TeamSearch }) {
   const params = await searchParams;
   const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
-  // The Admin link, shown only to those it is for. The page itself checks too.
-  const role = session?.user?.role ?? "";
 
   let team: Awaited<ReturnType<typeof loadTeam>> | null = null;
   let error = "";
   let dates: Awaited<ReturnType<typeof upcomingLeave>> = [];
+  let database: ReturnType<typeof createDatabaseClient> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    [team, dates] = await Promise.all([loadTeam(), upcomingLeave()]);
-  } catch (e: any) {
-    error = e?.message ?? String(e);
+    // Isolate Team's reads so closing a stalled socket cannot interrupt writes.
+    database = createDatabaseClient({ idleTimeout: 5, connectTimeout: 4 });
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(
+        "Team took too long to load. Refresh this page to retry. If it continues, check the database and GitHub at /api/health.",
+      )), 18_000);
+    });
+    [team, dates] = await Promise.race([Promise.all([loadTeam(database), upcomingLeave(database)]), deadline]);
+  } catch (cause) {
+    error = dbErrorMessage(cause);
+  } finally {
+    clearTimeout(timer);
+    void database?.end({ timeout: 0 }).catch(() => {});
   }
 
   const away = team?.pods.flatMap((p) => p.members).filter((m) => m.onLeave) ?? [];
@@ -43,10 +68,8 @@ export default async function TeamPage({ searchParams }: {
     ) })).filter((pod) => pod.members.length) ?? [];
 
   return (
-    <main className="wrap portal-page">
-      <PortalHeader current="team" role={role} email={session?.user?.email} title="Team"
-        description={team?.repos.length ? team.repos.join(" · ") : "no repositories configured"} />
-
+    <>
+      {!!team?.repos.length && <p className="sub">{team.repos.join(" · ")}</p>}
       {error && <div className="error">{error}</div>}
 
       {team?.workError && (
@@ -163,7 +186,6 @@ export default async function TeamPage({ searchParams }: {
         </>
       )}
 
-      <style dangerouslySetInnerHTML={{ __html: PEOPLE_CSS }} />
-    </main>
+    </>
   );
 }

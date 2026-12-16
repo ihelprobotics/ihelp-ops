@@ -4,9 +4,15 @@ import { authConfig } from "@/auth.config";
 import { loadAccessIdentity, recordGoogleSignIn } from "@/app/lib/access-identity";
 import { assessmentOnlyPath } from "@/app/lib/access-policy";
 import { SignInUnavailable } from "@/app/lib/signin-error";
+import { logPortalAuthError } from "@/app/lib/google-signin-recovery";
+
+// Auth.js passes the same provider account object to signIn and the initial
+// jwt callback. Its weak key keeps the verified identity scoped to that sign-in.
+const verifiedSignIns = new WeakMap<object, NonNullable<Awaited<ReturnType<typeof recordGoogleSignIn>>>>();
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
+  logger: { error: logPortalAuthError },
   session: { strategy: "jwt" },
   callbacks: {
     authorized({ auth, request }) {
@@ -16,7 +22,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (auth?.user?.accessUnavailable) {
         return api
           ? NextResponse.json({ error: "Account access could not be checked. Check the database and try again." }, { status: 503 })
-          : NextResponse.redirect(new URL("/login?error=Configuration", request.url), 303);
+          : NextResponse.redirect(new URL("/login?error=AccountCheck", request.url), 303);
       }
       if (!access) {
         return api ? NextResponse.json({ error: "Sign in with an approved Google account." }, { status: 401 }) : false;
@@ -31,10 +37,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
     async signIn({ user, profile, account }) {
       const subject = account?.provider === "google" ? account.providerAccountId : undefined;
-      if (!user.email || profile?.email_verified !== true || !subject || profile.sub !== subject) return false;
+      if (!user.email || !account || profile?.email_verified !== true || !subject || profile.sub !== subject) return false;
       try {
-        return await recordGoogleSignIn(user.email, subject, user.name ?? null);
+        const identity = await recordGoogleSignIn(user.email, subject, user.name ?? null);
+        if (!identity) return false;
+        verifiedSignIns.set(account, identity);
+        return true;
       } catch (cause) {
+        console.error("Google sign-in account check failed", { code: (cause as { code?: string })?.code ?? "unknown" });
         throw new SignInUnavailable("Could not check the approved sign-in record.", { cause });
       }
     },
@@ -44,7 +54,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (account?.provider === "google") token.googleSubject = account.providerAccountId;
       let identity;
       try {
-        identity = await loadAccessIdentity(token.email);
+        identity = account ? verifiedSignIns.get(account) : undefined;
+        if (identity && account) verifiedSignIns.delete(account);
+        if (!identity) identity = await loadAccessIdentity(token.email);
       } catch (cause) {
         console.error("Account access lookup failed:", (cause as { code?: string })?.code ?? "unknown");
         return { email: token.email, name: token.name, picture: token.picture, sub: token.sub,

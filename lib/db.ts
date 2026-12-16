@@ -23,31 +23,21 @@ import postgres from "postgres";
 
 let _sql: postgres.Sql | null = null;
 
-function client(): postgres.Sql {
-  if (!_sql) {
-    if (!process.env.DATABASE_URL) {
-      throw new Error("DATABASE_URL is not set. Use the Supabase transaction pooler string on port 6543, not the direct 5432 one.");
-    }
-    _sql = postgres(process.env.DATABASE_URL, {
-      prepare: false,
-      idle_timeout: 20,
-      // One connection per instance, not five.
-      //
-      // The transaction pooler is already the pool: it multiplexes many clients
-      // onto few Postgres backends, which is the whole reason port 6543 exists.
-      // A second pool in front of it holds backends open that this instance is
-      // not using, and serverless multiplies that by however many instances are
-      // warm — which is how a project runs out of connections while barely
-      // serving anyone. A request needs one connection at a time; this gives it
-      // exactly that.
-      max: 1,
-      // Fail in ten seconds with a message, rather than hanging until something
-      // upstream gives up. A page that eventually errors is bad; a page that
-      // hangs is worse, because nobody can tell it apart from a slow one.
-      connect_timeout: 10,
-    });
+export function createDatabaseClient({ idleTimeout = 20, connectTimeout = 10 } = {}) {
+  if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is not set. Use the Supabase transaction pooler string on port 6543, not the direct 5432 one.");
   }
-  return _sql;
+  return postgres(process.env.DATABASE_URL, {
+    prepare: false,
+    idle_timeout: idleTimeout,
+    // Supavisor pools the backend connections. Keep one socket per local pool.
+    max: 1,
+    connect_timeout: connectTimeout,
+  });
+}
+
+function client(): postgres.Sql {
+  return (_sql ??= createDatabaseClient());
 }
 
 /**

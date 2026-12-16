@@ -109,8 +109,12 @@ async function cookie(name) {
   return `${salt}=${token}`;
 }
 
-async function googleSignIn(name, verified = true, providerSubject = subject(name)) {
+async function googleSignIn(name, verified = true, providerSubject = subject(name), { brokenPkce = false, previousCookie = "" } = {}) {
   const cookies = new Map();
+  for (const pair of previousCookie.split("; ").filter(Boolean)) {
+    const equals = pair.indexOf("=");
+    cookies.set(pair.slice(0, equals), pair.slice(equals + 1));
+  }
   function capture(response) {
     for (const header of response.headers.getSetCookie()) {
       const [pair] = header.split(";");
@@ -131,6 +135,7 @@ async function googleSignIn(name, verified = true, providerSubject = subject(nam
   }));
   const authorizer = new URL(start.headers.get("location"), base);
   assert.equal(authorizer.origin, "https://accounts.google.com");
+  if (brokenPkce) cookies.set("authjs.pkce.code_verifier", "invalid-fixture");
   const query = new URLSearchParams({ code: Buffer.from(JSON.stringify({
     email: email(name), email_verified: verified, sub: providerSubject,
   })).toString("base64url") });
@@ -139,7 +144,7 @@ async function googleSignIn(name, verified = true, providerSubject = subject(nam
     redirect: "manual", headers: { cookie: cookieHeader() },
   }));
   const final = new URL(result.headers.get("location"), base);
-  return { final, cookie: cookieHeader() };
+  return { final, cookie: cookieHeader(), setCookies: result.headers.getSetCookie() };
 }
 
 let app;
@@ -225,11 +230,26 @@ try {
   // intermittent failure after middleware already accepted the same session.
   await sql.unsafe(`
     create sequence portal_fixture_lookup;
+    create sequence portal_fixture_mode;
     alter table app_user rename to portal_fixture_users;
     create function portal_fixture_once(text) returns boolean language plpgsql volatile as $$
     begin
-      if $1 like '%-cto@example.com' and nextval('portal_fixture_lookup') > 1 then
-        raise exception 'fixture account lookup unavailable' using errcode = '08006';
+      if $1 like '%-cto@example.com' then
+        if (select last_value from portal_fixture_mode) in (2, 4) then
+          if nextval('portal_fixture_lookup') = 1 then
+            if (select last_value from portal_fixture_mode) = 4 then
+              perform pg_sleep(7.3);
+            else
+              perform pg_sleep(5.3);
+            end if;
+          end if;
+        elsif (select last_value from portal_fixture_mode) = 3 then
+          if nextval('portal_fixture_lookup') = 1 then
+            raise exception 'fixture first connection ended' using errcode = '08006';
+          end if;
+        elsif nextval('portal_fixture_lookup') > 1 then
+          raise exception 'fixture account lookup unavailable' using errcode = '08006';
+        end if;
       end if;
       return true;
     end
@@ -237,6 +257,19 @@ try {
     create view app_user as select * from portal_fixture_users where portal_fixture_once(email);
   `);
   try {
+    await sql`select setval('portal_fixture_mode', 2), setval('portal_fixture_lookup', 1, false)`;
+    async function assertTeamLoads(message) {
+      const result = await request("/team", "cto");
+      const content = await result.text();
+      assert.equal(result.status, 200, message);
+      assert.match(content, /<h1>Team<\/h1>/, message);
+    }
+    await assertTeamLoads("A slow account lookup must not send an active CTO to Google sign-in");
+    await sql`select setval('portal_fixture_mode', 3), setval('portal_fixture_lookup', 1, false)`;
+    await assertTeamLoads("A first connection failure must recover when the next account lookup succeeds");
+    await sql`select setval('portal_fixture_mode', 4), setval('portal_fixture_lookup', 1, false)`;
+    await assertTeamLoads("A timed-out account lookup recovers on a fresh database connection");
+    await sql`select setval('portal_fixture_mode', 1), setval('portal_fixture_lookup', 1, false)`;
     const newTask = await request("/new", "cto");
     const html = await newTask.text();
     assert.equal(newTask.status, 200);
@@ -251,7 +284,7 @@ try {
     assert.equal(tasks.status, 200);
     assert.match(tasks.headers.get("set-cookie") ?? "", /authjs\.session-token=/, "Active API requests renew the sign-in cookie");
     const failed = await request("/me", "cto");
-    assert.equal(new URL(failed.headers.get("location"), base).search, "?error=Configuration");
+    assert.equal(new URL(failed.headers.get("location"), base).search, "?error=AccountCheck");
     assert.equal((await request("/api/tasks", "cto")).status, 503);
     await sql`select setval('portal_fixture_lookup', 1, false)`;
     const assessment = await request("/api/assessment", "cto", { action: "unknown" });
@@ -262,18 +295,35 @@ try {
       alter table portal_fixture_users rename to app_user;
       drop function portal_fixture_once(text);
       drop sequence portal_fixture_lookup;
+      drop sequence portal_fixture_mode;
     `);
   }
   ok("a signed-in CTO retains their GitHub identity and Assessments navigation with one account lookup");
+  const retryPage = await (await request("/login?error=AccountCheck")).text();
+  assert.match(retryPage, /Retry the portal/);
+  assert.match(retryPage, /Sign in with Google again/);
+  assert.match(await (await request("/login?error=AccountCheck&returnTo=%2Fteam")).text(), /href="\/team">Retry the portal/);
   const profile = await request("/me", "cto");
   assert.equal(profile.status, 200);
   assert.match(await profile.text(), /href="\/assessments"/);
+  await sql.begin(async (tx) => {
+    await tx`lock table leave_request in access exclusive mode`;
+    const slowTeam = await request("/team", "cto");
+    assert.equal(slowTeam.status, 200);
+    const html = await slowTeam.text();
+    assert.match(html, /Team took too long to load/);
+    assert.doesNotMatch(html, /Sign-in is unavailable/);
+  });
+  ok("a blocked Team data read returns a retry message without sending a signed-in user to Google");
   assert.equal((await request("/", "member")).status, 200);
   assert.equal((await request("/api/tasks", "candidate1")).status, 401);
   await action("lead", { action: "preapprove", email: email("newmember") }, 403);
   await action("cto", { action: "preapprove", email: email("newmember") });
   assert.equal((await request("/", "newmember")).status, 200);
-  const approvedSignIn = await googleSignIn("newmember");
+  const failedGoogle = await googleSignIn("newmember", true, subject("newmember"), { brokenPkce: true });
+  assert.equal(failedGoogle.final.searchParams.get("error"), "SignInRestart", "An invalid Google challenge must offer a clean sign-in restart");
+  assert.equal(failedGoogle.setCookies.length, 0, "A failed callback must leave a newer attempt's cookies alone");
+  const approvedSignIn = await googleSignIn("newmember", true, subject("newmember"), { previousCookie: failedGoogle.cookie });
   assert.equal(approvedSignIn.final.pathname, "/");
   const accountTasks = await fetch(base + "/api/tasks", { headers: { cookie: approvedSignIn.cookie } });
   assert.equal(accountTasks.status, 200);
