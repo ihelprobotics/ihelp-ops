@@ -51,6 +51,7 @@ export async function GET() {
     const [portal] = await sql<{ exists: boolean }[]>`
       select to_regprocedure('public.assessment_manage_published(uuid,text,uuid)') is not null
         and to_regclass('public.leave_change_request') is not null
+        and to_regclass('public.assessment_original_briefing') is not null
         and to_regclass('public.plan_issue_publication') is not null as exists`;
     if (!portal.exists) throw new Error("Apply db/schema-portal-improvements.sql to the deployment database.");
     checks.database = { ok: true, detail: `${row.n} active accounts, answered in ${Date.now() - started}ms` };

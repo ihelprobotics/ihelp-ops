@@ -1,4 +1,4 @@
-import { auth } from "@/auth";
+import { requireDashboardApiSession } from "@/app/lib/dashboard-api-session";
 import { withUser } from "@/lib/db";
 import { expectList, ghList } from "@/app/lib/github";
 import { repos } from "@/app/lib/repos";
@@ -23,8 +23,8 @@ async function requestedReviews(login?: string | null) {
 
 export async function GET() {
   const started = performance.now();
-  const session = await auth();
-  if (!session?.user.id || !session.user.role) return Response.json({ error: "Sign in first." }, { status: 401 });
+  const session = await requireDashboardApiSession();
+  if (session instanceof Response) return session;
   const user = session.user;
   const authenticated = performance.now();
   let githubTime = 0;

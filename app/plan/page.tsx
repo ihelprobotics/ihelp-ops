@@ -17,7 +17,7 @@
 // draft somebody discarded; once the issues exist, the issues are the record,
 // in GitHub, which docs/06 says is where the truth about work lives.
 
-import { auth } from "@/auth";
+import { requireDashboardSession } from "@/app/lib/page-session";
 import PortalHeader from "@/app/ui/portal-header";
 import Link from "next/link";
 import { BASE_CSS } from "@/app/ui/base-css";
@@ -28,7 +28,7 @@ import PlanForm from "./form";
 export const dynamic = "force-dynamic";
 
 export default async function PlanPage() {
-  const session = await auth();
+  const session = await requireDashboardSession();
   const role = session?.user?.role ?? "member";
   const admin = isAdmin(role);
   const allowed = canPlan(role);

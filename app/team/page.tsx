@@ -6,7 +6,7 @@
 // this week. That is three facts and they are all artifacts.
 
 import Link from "next/link";
-import { auth } from "@/auth";
+import { requireDashboardSession } from "@/app/lib/page-session";
 import { loadTeam } from "@/app/lib/people";
 import { PEOPLE_CSS } from "@/app/ui/people-css";
 import PortalHeader from "@/app/ui/portal-header";
@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 export default async function TeamPage({ searchParams }: {
   searchParams: Promise<{ q?: string; pod?: string; lead?: string }>;
 }) {
-  const session = await auth();
+  const session = await requireDashboardSession();
   const params = await searchParams;
   const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
   // The Admin link, shown only to those it is for. The page itself checks too.

@@ -11,7 +11,7 @@
 // number. If nobody has set an entitlement, the page says so — it does not
 // quietly show the schema default and let someone plan a holiday against it.
 
-import { auth } from "@/auth";
+import { requireDashboardSession } from "@/app/lib/page-session";
 import { loadViewer } from "@/app/lib/people";
 import { loadLeave } from "@/app/lib/leave-data";
 import { daysOf } from "@/app/lib/leave";
@@ -32,7 +32,7 @@ const span = (r: { starts_on: string; ends_on: string; half_day: boolean }) =>
     : `${r.starts_on} → ${r.ends_on}`;
 
 export default async function LeavePage() {
-  const session = await auth();
+  const session = await requireDashboardSession();
   // The Admin link, shown only to those it is for. The page itself checks too.
   const role = session?.user?.role ?? "";
 

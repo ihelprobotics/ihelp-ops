@@ -16,7 +16,7 @@
 //   · checks green 75 · approved 90 · merged 100
 
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { requireDashboardApiSession } from "@/app/lib/dashboard-api-session";
 import { sql } from "@/lib/db";
 import { stageOf, branchIsForTask } from "@/app/lib/progress";
 import { repos, taskHref, type Repo } from "@/app/lib/repos";
@@ -37,9 +37,9 @@ type Row = {
 
 export async function GET() {
   const started = performance.now();
-  const session = await auth();
+  const session = await requireDashboardApiSession();
   const authenticated = performance.now();
-  if (!session?.user) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  if (session instanceof Response) return session;
 
   let list: Repo[];
   try {
@@ -126,10 +126,8 @@ export async function GET() {
  * the board that nobody can be given.
  */
 export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  }
+  const session = await requireDashboardApiSession();
+  if (session instanceof Response) return session;
   if (!session.user.login) {
     return NextResponse.json(
       { error: "Link your GitHub account before opening a task. Tasks are GitHub issues, and everything that happens to one is attributed by GitHub login." },

@@ -361,7 +361,9 @@ try {
   await checkView("approved", "Internship confirmation pending");
   await checkView("staff", "Internships to confirm");
   const redirect = await fetch(appUrl + "/team", { redirect: "manual", headers: { cookie: candidate.cookie } });
-  if (redirect.status !== 303) throw new Error("A sample candidate could open the team dashboard.");
+  if (new URL(redirect.headers.get("location"), appUrl).pathname !== "/assessment") {
+    throw new Error("A sample candidate could open the team dashboard.");
+  }
   const attachment = candidate.html.match(/\/api\/assessment\/attachments\/[\da-f-]{36}/)?.[0];
   const material = await fetch(appUrl + attachment, { headers: { cookie: candidate.cookie } });
   if (!material.ok || !(await material.text()).startsWith("%PDF-")) throw new Error("Sample file did not download.");

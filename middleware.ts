@@ -13,6 +13,9 @@ export const middleware: NextMiddleware = (request, event) => {
     response.headers.set("Content-Security-Policy", contentSecurityPolicy(storageUploadOrigin(process.env.SUPABASE_URL)));
     return response;
   }
+  // Signed-in pages check live access before reading data. Doing these page
+  // lookups in middleware as well would check the same account twice.
+  if (!path.startsWith("/api/") || path === "/api/tasks" || path === "/api/attention") return NextResponse.next();
   return protect(request, event);
 };
 

@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import type { Repo } from "@/app/lib/repos";
 
 import TaskTemplates from "@/app/ui/task-templates";
+import { announceNavigation } from "@/app/ui/navigation-progress";
 
 export default function NewTaskForm({
   repos, canRunAgents, defaultRepo, accountId,
@@ -77,7 +78,9 @@ export default function NewTaskForm({
       // The task exists either way. If taking it failed, that is worth saying
       // on the task itself rather than swallowing here — so go there and carry
       // the reason.
-      router.push(out.assignError ? `${out.href}?note=${encodeURIComponent(out.assignError)}` : out.href);
+      const next = out.assignError ? `${out.href}?note=${encodeURIComponent(out.assignError)}` : out.href;
+      announceNavigation(next);
+      router.push(next);
     } catch (e: any) {
       setErr(e.message);
     } finally {
