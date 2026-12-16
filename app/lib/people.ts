@@ -45,14 +45,14 @@ export type Team = {
 
 type Work = { repo: string; number: number; title: string; href: string };
 
-export async function loadTeam(): Promise<Team> {
+export async function loadTeam(teamDb = sql): Promise<Team> {
   const [people, away] = await Promise.all([
-    sql<Person[]>`
+    teamDb<Person[]>`
       select id, name, email, gh_login, role, agent_tier, pod, lead_email
         from app_user
        where active
        order by pod nulls last, name nulls last`,
-    sql<{ user_id: string; kind: string; ends_on: string }[]>`
+    teamDb<{ user_id: string; kind: string; ends_on: string }[]>`
       select user_id, kind, ends_on::text from on_leave_today`,
   ]);
 
@@ -65,12 +65,17 @@ export async function loadTeam(): Promise<Team> {
   let unassigned: Work[] | null = null;
   let workError: string | null = null;
   let names: string[] = [];
+  let workTimer: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    const list = await repos();
-    names = list.map((r) => r.full);
-
-    const perRepo = await openWorkForAll(names);
+    const deadline = new Promise<never>((_, reject) => {
+      workTimer = setTimeout(() => reject(new Error("Assigned work took too long to load from GitHub. Refresh to try again.")), 8_000);
+    });
+    const work = repos().then(async (list) => {
+      names = list.map((r) => r.full);
+      return openWorkForAll(names);
+    });
+    const perRepo = await Promise.race([work, deadline]);
     const failed = perRepo.filter((r) => r.error);
     if (failed.length) {
       workError = `${failed.length === 1 ? "One repository" : failed.length + " repositories"} could not be read: ${failed.map((f) => f.repo + " — " + f.error).join("; ")}`;
@@ -93,6 +98,8 @@ export async function loadTeam(): Promise<Team> {
     }
   } catch (e: any) {
     workError = e?.message ?? String(e);
+  } finally {
+    clearTimeout(workTimer);
   }
 
   const members: TeamMember[] = people.map((p) => ({

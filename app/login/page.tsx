@@ -7,6 +7,7 @@
 import { signIn } from "@/auth";
 import { BASE_CSS } from "@/app/ui/base-css";
 import ThemePreference from "@/app/ui/theme-preference";
+import GoogleButton from "./google-button";
 
 /**
  * What a failed sign-in is allowed to say.
@@ -19,6 +20,14 @@ import ThemePreference from "@/app/ui/theme-preference";
  * rather than swallowing it.
  */
 const SIGNIN_ERRORS: Record<string, { title: string; detail: string }> = {
+  SignInRestart: {
+    title: "Start a fresh Google sign-in",
+    detail: "The previous Google sign-in attempt expired or lost its security cookie. Start again here and finish in the same browser tab.",
+  },
+  AccountCheck: {
+    title: "Account check temporarily unavailable",
+    detail: "The portal could not verify your current session. Retry the portal to use the same Google session.",
+  },
   // Ours: the signIn callback could not check account access. Auth.js maps every
   // non-allowlisted AuthError to this code — see SignInUnavailable in auth.ts.
   Configuration: {
@@ -49,9 +58,10 @@ const SIGNIN_ERRORS: Record<string, { title: string; detail: string }> = {
 export default async function Login({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; returnTo?: string }>;
 }) {
-  const { error } = await searchParams;
+  const { error, returnTo } = await searchParams;
+  const retryDestination = returnTo === "/team" ? "/team" : "/";
   const failure = error
     ? SIGNIN_ERRORS[error] ?? {
         title: "Sign-in failed",
@@ -74,13 +84,17 @@ export default async function Login({
           </div>
         )}
 
+        {error === "AccountCheck" && <p className="retry-session">
+          <a className="go" href={retryDestination}>Retry the portal</a>
+        </p>}
         <form
           action={async () => {
             "use server";
             await signIn("google", { redirectTo: "/" }, { prompt: "select_account" });
           }}
         >
-          <button className="go">Continue with Google</button>
+          <GoogleButton secondary={error === "AccountCheck"}
+            label={error === "AccountCheck" ? "Sign in with Google again" : "Continue with Google"} />
         </form>
 
         <p className="foot">
@@ -96,6 +110,8 @@ export default async function Login({
 
 const LOGIN_CSS = `
 ${BASE_CSS}
+  .panel .retry-session { margin: 0 0 12px; }
+  .panel .retry-session a { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
   .signin {
     min-height: 100vh; display: grid; place-items: center;
     padding: 24px; background: var(--ground);

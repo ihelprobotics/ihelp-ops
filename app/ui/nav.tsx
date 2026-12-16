@@ -30,7 +30,9 @@ export default function Nav({ current, role, email }: { current: NavKey; role: s
     // The upload workspace requires a fresh document to pick up its CSP.
     return page.key === "assessments" || current === "assessments"
       ? <a key={page.key} href={page.href} aria-current={active}>{page.label}</a>
-      : <Link key={page.key} href={page.href} aria-current={active}>{page.label}</Link>;
+      // These routes check live account access and can query GitHub. Start that
+      // work when someone chooses a destination.
+      : <Link key={page.key} href={page.href} prefetch={false} aria-current={active}>{page.label}</Link>;
   });
   return (
     <div className="nav-with-account">
