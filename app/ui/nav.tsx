@@ -5,6 +5,9 @@ import { isAdmin, canPlan, canManageAssessments } from "@/app/lib/roles";
 
 const PAGES = [
   { href: "/", key: "board", label: "Board" },
+  { href: "/mitra", key: "mitra", label: "MITRA build" },
+  { href: "/sentinel", key: "sentinel", label: "SENTINEL build" },
+  { href: "/spatialcast", key: "spatialcast", label: "SpatialCast build" },
   { href: "/new", key: "new", label: "New task" },
   { href: "/agents", key: "agents", label: "Agents" },
   { href: "/plan", key: "plan", label: "Plan" },
@@ -28,7 +31,8 @@ export default function Nav({ current, role, email }: { current: NavKey; role: s
   const links = shown.map((page) => {
     const active = page.key === current ? "page" : undefined;
     // The upload workspace requires a fresh document to pick up its CSP.
-    return page.key === "assessments" || current === "assessments"
+    return page.key === "assessments" || current === "assessments" ||
+      page.key === "mitra" || page.key === "sentinel" || page.key === "spatialcast"
       ? <a key={page.key} href={page.href} aria-current={active}>{page.label}</a>
       // These routes check live account access and can query GitHub. Start that
       // work when someone chooses a destination.

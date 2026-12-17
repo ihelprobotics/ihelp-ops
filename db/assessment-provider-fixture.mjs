@@ -1,6 +1,7 @@
 // Test-only substitutes for Google sign-in and the standard dashboard's GitHub reads.
 // Auth.js still creates the login cookies and runs its callback in the app.
 import { createSign, generateKeyPairSync } from "node:crypto";
+import { projectBoardPipeline } from "./project-board-store-fixture.mjs";
 
 const issuer = "https://accounts.google.com";
 const keyId = "assessment-test";
@@ -32,6 +33,9 @@ function idToken(profile) {
 
 globalThis.fetch = async (input, options) => {
   const url = new URL(input instanceof Request ? input.url : input);
+  if (url.origin === "https://project-board-fixture.invalid" && url.pathname === "/pipeline") {
+    return json(projectBoardPipeline(JSON.parse(options.body)));
+  }
   if (url.origin === "https://api.anthropic.com") throw new Error("Unexpected Anthropic request in local tests");
   if (url.origin === "https://api.github.com") {
     const headers = new Headers(options?.headers ?? (input instanceof Request ? input.headers : undefined));
@@ -54,12 +58,12 @@ globalThis.fetch = async (input, options) => {
     if (url.pathname === "/repos/assessment-fixture/board/issues") {
       if ((options?.method ?? "GET") === "POST") {
         const { title, body } = JSON.parse(options.body);
-        if (title === "Retry fixture") return Response.json({ message: "Retry with a new title" }, { status: 422 });
+        if (title === "Retry fixture" || title.endsWith(": Retry fixture")) return Response.json({ message: "Retry with a new title" }, { status: 422 });
         const issue = { title, body, number: 10 + createdIssues.length, assignee: null, labels: [],
           updated_at: new Date().toISOString(),
           html_url: "https://github.com/assessment-fixture/board/issues/" + (10 + createdIssues.length) };
         createdIssues.push(issue);
-        if (title === "Response lost fixture") throw new Error("Fixture drops the response after recording the issue");
+        if (title === "Response lost fixture" || title.endsWith(": Response lost fixture")) throw new Error("Fixture drops the response after recording the issue");
         return Response.json(issue, { status: 201 });
       }
       if (url.searchParams.get("page") === "2") {

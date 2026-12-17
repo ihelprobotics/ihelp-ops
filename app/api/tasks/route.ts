@@ -19,22 +19,11 @@ import { NextResponse } from "next/server";
 import { requireDashboardApiSession } from "@/app/lib/dashboard-api-session";
 import { auth } from "@/auth";
 import { sql } from "@/lib/db";
-import { stageOf, branchIsForTask } from "@/app/lib/progress";
+import { stageOf, stageLabel, branchIsForTask } from "@/app/lib/progress";
+import type { BoardTask } from "@/app/lib/board";
 import { repos, taskHref, type Repo } from "@/app/lib/repos";
 import { openWorkFor, noteNewTask } from "@/app/lib/work";
 import { openTask, assign } from "@/app/lib/github";
-
-type Row = {
-  repo: string;
-  number: number;
-  title: string;
-  url: string;
-  href: string;
-  assignee: string | null;
-  labels: string[];
-  progress: number;
-  updated_at: string;
-};
 
 export const GET = auth(async (request) => {
   const started = performance.now();
@@ -71,33 +60,38 @@ export const GET = auth(async (request) => {
         sql<{ kind: string; repo: string; number: number }[]>`
           select kind, repo, number from gh_event
            where repo = any(${names}) and number = any(${numbers})`,
-        sql<{ repo: string; issue_number: number }[]>`
-          select distinct repo, issue_number from commit_event
-           where repo = any(${names}) and issue_number = any(${numbers})`,
+        sql<{ repo: string; issue_number: number; n: number }[]>`
+          select repo, issue_number, count(*)::int as n from commit_event
+           where repo = any(${names}) and issue_number = any(${numbers})
+           group by repo, issue_number`,
       ])
     : [[], []];
 
-  const committed = new Set(commits.map((c) => `${c.repo}#${c.issue_number}`));
+  const committed = new Map<string, number>(commits.map((c): [string, number] => [`${c.repo}#${c.issue_number}`, Number(c.n)]));
   const loadedEvidence = performance.now();
 
-  const tasks: Row[] = perRepo.flatMap((p) =>
-    p.issues.map((i: any): Row => ({
-      repo: p.repo,
-      number: i.number,
-      title: i.title,
-      url: i.html_url,
-      href: taskHref(p.repo, i.number),
-      // Exactly one name, or none. GitHub allows several; this platform does
-      // not, and showing the first of many would hide that it happened.
-      assignee: i.assignee?.login ?? null,
-      labels: (i.labels || []).map((l: any) => l.name),
-      progress: stageOf({
+  const tasks: BoardTask[] = perRepo.flatMap((p) =>
+    p.issues.map((i: any): BoardTask => {
+      const count = committed.get(`${p.repo}#${i.number}`) ?? 0;
+      const progress = stageOf({
         kinds: events.filter((e) => e.repo === p.repo && e.number === i.number).map((e) => e.kind),
-        hasCommit: committed.has(`${p.repo}#${i.number}`),
+        hasCommit: count > 0,
         hasBranch: p.branches.some((b: string) => branchIsForTask(b, i.number)),
-      }),
-      updated_at: i.updated_at,
-    }))
+      });
+      return {
+        repo: p.repo,
+        number: i.number,
+        title: i.title,
+        url: i.html_url,
+        href: taskHref(p.repo, i.number),
+        assignee: i.assignee?.login ?? null,
+        labels: (i.labels || []).map((l: any) => l.name),
+        progress,
+        stage: stageLabel(progress),
+        commits: count,
+        updated_at: i.updated_at,
+      };
+    })
   );
 
   return NextResponse.json({

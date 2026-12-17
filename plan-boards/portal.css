@@ -1,0 +1,70 @@
+/* The historical project layouts use their original light palettes and the
+   portal's dark surfaces when the shared appearance preference is dark. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #101917;
+  --panel: #1b2825;
+  --wash: #22332e;
+  --ink: #edf5f1;
+  --muted: #b6c6c0;
+  --line: #384944;
+  --line2: #49605a;
+  --gold: #8ad9c6;
+  --gold-ink: #a3ebd7;
+  --gold-wash: #213f36;
+  --s-todo: #a7b4af;
+  --s-prog: #83c6e5;
+  --s-rev: #c5b7f3;
+  --s-block: #ffb4a9;
+  --s-done: #82c995;
+  --s-def: #b9b3a5;
+  --s-exist: #efc07c;
+  --p0: #ffb4a9;
+  --p1: #83c6e5;
+  --p2: #a7b4af;
+}
+:root[data-theme="dark"] header.top { background: var(--paper); }
+:root[data-theme="dark"] .btn.primary { color: #101917; }
+:root[data-theme="dark"] .btn.primary:hover { background: var(--gold); }
+:root[data-theme="dark"] .tag.gate,
+:root[data-theme="dark"] .tag.who,
+:root[data-theme="dark"] .tag.wait,
+:root[data-theme="dark"] .tag.ops { background: var(--wash); color: var(--ink); }
+:root[data-theme="dark"] table.list tr:hover td { background: var(--wash); }
+:root[data-theme="dark"] .tag.gate { color: var(--s-block); }
+:root[data-theme="dark"] .tag.ops { color: var(--s-prog); }
+.project-store-error { margin: 20px 0; }
+.project-store-error p { overflow-wrap: anywhere; }
+.project-account { position: relative; }
+.project-account summary { cursor: pointer; list-style: none; }
+.project-account summary::-webkit-details-marker { display: none; }
+.project-account-panel { position: absolute; inset-inline-end: 0; top: calc(100% + 8px); display: grid; gap: 10px;
+  width: min(220px, 82vw); padding: 14px; background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; z-index: 30; }
+.project-account-panel label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+.project-account-panel p:empty { display: none; }
+@media (max-width: 600px) { .project-account-panel { inset-inline-start: 0; inset-inline-end: auto; } }
+:root:not([data-plan-loaded]) #main,
+:root:not([data-plan-loaded]) nav.tabs,
+:root:not([data-plan-loaded]) #notices,
+:root:not([data-plan-loaded]) #addBtn,
+:root:not([data-plan-loaded]) #expBtn { display: none; }
+nav.tabs { flex-wrap: wrap; overflow: visible; }
+nav.tabs button, .btn, .field { min-height: 44px; }
+.board > .col { min-width: 0; }
+.tcard .ttl, .mono-id, .opsbox p { overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
+  .topbar .spacer { display: none; }
+}
+@media (max-width: 600px) {
+  .wrap { padding-inline: 14px; }
+  .board { grid-template-columns: 1fr; }
+  .ov-grid, .two { grid-template-columns: minmax(0, 1fr); }
+  .epic-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; }
+  .epic-name { overflow-wrap: anywhere; }
+  .filters input[type="search"], .filters .field { min-width: 0; max-width: 100%; }
+  .topbar { gap: 8px; }
+  .brand { flex: 1 1 100%; }
+  .brand h1 { font-size: 23px; }
+  nav.tabs button { padding: 8px 10px; }
+}
