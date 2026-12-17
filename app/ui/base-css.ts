@@ -142,7 +142,7 @@ export const BASE_CSS = `
   .mobile-navigation { display: none; }
   .menu-lines { width: 14px; height: 11px; border-block: 1.5px solid currentColor; display: grid; align-items: center; }
   .menu-lines::before { content: ""; border-top: 1.5px solid currentColor; }
-  @media (max-width: 1020px) {
+  @media (max-width: 1280px) {
     .portal-site-row { grid-template-columns: minmax(0, 1fr) auto auto; }
     .portal-desktop-nav { display: none; }
     .mobile-navigation { display: block; grid-column: 2; }

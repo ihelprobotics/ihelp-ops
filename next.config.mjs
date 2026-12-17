@@ -52,6 +52,12 @@ const securityHeaders = [
 
 const nextConfig = {
   experimental: { serverActions: { bodySizeLimit: "2mb" } },
+  outputFileTracingIncludes: {
+    "/mitra": ["./plan-boards/**/*"],
+    "/sentinel": ["./plan-boards/**/*"],
+    "/spatialcast": ["./plan-boards/**/*"],
+    "/api/boards/\\[board\\]/board": ["./plan-boards/pages/*.html"],
+  },
 
   // The version and commit are useful in an incident and harmless to publish;
   // the framework version is a hint to somebody probing, and is not.

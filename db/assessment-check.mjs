@@ -205,6 +205,7 @@ try {
       REPOS: "assessment-fixture/board", GH_DISPATCH_TOKEN: "assessment-test-github",
       GH_WEBHOOK_SECRET: "assessment-test-webhook", AGENT_CALLBACK_SECRET: testKey, ANTHROPIC_API_KEY: "local-fixture-only",
       SUPABASE_URL: `http://127.0.0.1:${storagePort}`, SUPABASE_SERVICE_ROLE_KEY: testKey,
+      KV_REST_API_URL: "https://project-board-fixture.invalid", KV_REST_API_TOKEN: "local-project-boards",
       NEXT_TELEMETRY_DISABLED: "1",
     },
     windowsHide: true,
@@ -341,11 +342,19 @@ try {
     assert.equal(signedIn.final.pathname, "/");
     const firstVisit = await fetch(base + "/", { headers: { cookie: signedIn.cookie }, redirect: "manual" });
     assert.equal(new URL(firstVisit.headers.get("location"), base).pathname, "/assessment");
-    for (const page of ["/new", "/me", "/team", "/assessments"]) {
+    for (const page of ["/new", "/me", "/team", "/assessments", "/mitra", "/sentinel", "/spatialcast"]) {
       const restricted = await fetch(base + page, { headers: { cookie: signedIn.cookie }, redirect: "manual" });
       assert.equal(new URL(restricted.headers.get("location"), base).pathname, "/assessment");
     }
     assert.equal((await fetch(base + "/api/tasks", { headers: { cookie: signedIn.cookie } })).status, 403);
+    for (const project of ["mitra", "sentinel", "spatialcast"]) {
+      for (const endpoint of ["board", "live", "start"]) {
+        assert.equal((await fetch(`${base}/api/boards/${project}/${endpoint}`, { headers: { cookie: signedIn.cookie } })).status, 403);
+      }
+      for (const endpoint of ["board", "start", "start-many"]) {
+        assert.equal((await fetch(`${base}/api/boards/${project}/${endpoint}`, { method: "POST", headers: { cookie: signedIn.cookie, "Content-Type": "application/json" }, body: "{}" })).status, 403);
+      }
+    }
     assert.equal((await googleSignIn(name, true, subject("reassigned"))).final.searchParams.get("error"), "AccessDenied");
   }
   const reservedLogin = await request("/api/admin/people", "cto", {
@@ -784,6 +793,65 @@ try {
   assert.deepEqual(attention.reviews.map((review) => review.label), ["assessment-fixture/board#42", "assessment-fixture/board#43"]);
   assert.deepEqual((await (await request("/api/attention", "member")).json()).reviews, []);
   ok("personal GitHub review requests page through results and stay within configured repositories");
+
+  {
+    for (const [project, title] of [["mitra", "MITRA app build board"], ["sentinel", "SENTINEL elderly-care build board"], ["spatialcast", "SpatialCast Pro build board"]]) {
+      const signedOut = await request(`/${project}`);
+      assert.equal(new URL(signedOut.headers.get("location"), base).pathname, "/login");
+      const page = await request(`/${project}`, "member");
+      assert.equal(page.status, 200);
+      assert.match(page.headers.get("cache-control"), /no-store/);
+      assert.ok((await page.text()).includes(title));
+    }
+    const projectStore = "/api/boards/mitra/board";
+    assert.equal((await request(projectStore)).status, 401);
+    assert.equal((await request(projectStore, "member", { seed: true })).status, 403);
+    assert.equal((await request(projectStore, "cto", { seed: { tasks: [{ id: "fake" }] } })).status, 200);
+    const initialPlan = await (await request(projectStore, "cto")).json();
+    assert.equal(initialPlan.tasks.length, 162, "The canonical MITRA plan should be seeded, never a client-supplied replacement");
+    const make = (id, title, status = "To do") => ({ op: "patch", kind: "t", id, create: true, createToken: randomUUID(), fields: { title, epic: "Local checks", status, assignee: "" } });
+    const create = make("QA-RESTORE", "Project board fixture");
+    for (let retry = 0; retry < 2; retry++) {
+      const result = await (await request(projectStore, "cto", { ops: [create] })).json();
+      assert.deepEqual(result.results, [{ ok: true }]);
+    }
+    const collision = await (await request(projectStore, "cto", { ops: [make(create.id, "Different task")] })).json();
+    assert.equal(collision.results[0].error, "id_taken");
+    const invalid = await (await request(projectStore, "cto", { ops: [{ ...make("QA-BAD", "Invalid"), fields: {} }] })).json();
+    assert.equal(invalid.results[0].error, "bad_op");
+    const invalidDecision = await (await request(projectStore, "cto", { ops: [{ op: "patch", kind: "d", id: initialPlan.decisions[0].id, fields: { status: "INVALID" } }] })).json();
+    assert.equal(invalidDecision.results[0].error, "bad_op");
+    const publishProject = (id) => request("/api/boards/mitra/start", "cto", { id, repo: "assessment-fixture/board" });
+    const [first, second] = await Promise.all([publishProject(create.id), publishProject(create.id)]);
+    assert.ok([first.status, second.status].includes(201));
+    const linkedPlan = await (await request(projectStore, "cto")).json();
+    const task = linkedPlan.tasks.find((item) => item.id === create.id);
+    assert.match(task.issue, /^assessment-fixture\/board#\d+$/);
+    assert.equal(linkedPlan.tasks.filter((item) => item.id === create.id).length, 1);
+    await request(projectStore, "cto", { ops: [{ op: "patch", kind: "t", id: task.id, fields: { issue: "other/repo#1", status: "Done", assignee: "another" } }] });
+    const unchanged = (await (await request(projectStore, "cto")).json()).tasks.find((item) => item.id === task.id);
+    assert.equal(unchanged.issue, task.issue);
+    assert.equal(unchanged.status, "To do");
+    assert.equal(unchanged.assignee, "");
+    assert.equal((await (await request(projectStore, "cto", { ops: [{ op: "del", kind: "t", id: task.id }] })).json()).results[0].error, "linked");
+    const deferred = make("QA-DEFER", "Deferred fixture", "Deferred (v1.1)");
+    const lost = make("QA-LOST", "Response lost fixture");
+    await request(projectStore, "cto", { ops: [deferred, lost] });
+    const bulk = await (await request("/api/boards/mitra/start-many", "cto", { ids: [deferred.id], repo: "assessment-fixture/board" })).json();
+    assert.equal(bulk.started, 0);
+    assert.equal((await publishProject(lost.id)).status, 502);
+    assert.equal((await publishProject(lost.id)).status, 201, "Retry should link the issue created before the transport failure");
+    const live = await request("/api/boards/mitra/live", "cto");
+    assert.equal(live.status, 200);
+    assert.equal((await live.json()).live[create.id].ref, task.issue);
+    await request(projectStore, "cto", { seed: true });
+    const preserved = await (await request(projectStore, "cto")).json();
+    assert.equal(preserved.tasks.find((item) => item.id === create.id).issue, task.issue, "Seeding an existing board must preserve its links");
+    const work = (await (await request("/api/tasks", "cto")).json()).tasks;
+    assert.equal(work.filter((item) => item.title === "QA-RESTORE: Project board fixture").length, 1);
+    assert.equal(work.filter((item) => item.title === "QA-LOST: Response lost fixture").length, 1);
+    ok("project plans preserve existing data, restrict candidate access, prevent duplicate creation and derive linked task state from GitHub");
+  }
 } catch (error) {
   console.error(error);
   if (appOutput) console.error(appOutput);

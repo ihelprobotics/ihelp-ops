@@ -55,7 +55,7 @@ async function prepareDemo() {
   if (!npm) throw new Error("Start the demo with npm run demo:assessment.");
   await mkdir(project);
   const entries = [
-    "app", "db", "lib", "ops", "types", "public", "auth.ts", "auth.config.ts",
+    "app", "db", "lib", "ops", "types", "plan-boards", "public", "auth.ts", "auth.config.ts",
     "middleware.ts", "next.config.mjs", "package.json", "package-lock.json", "tsconfig.json",
   ];
   await Promise.all(entries.filter((entry) => existsSync(join(repo, entry)))
@@ -335,6 +335,7 @@ try {
       AUTH_GOOGLE_ID: "assessment-preview", AUTH_GOOGLE_SECRET: "assessment-preview",
       DATABASE_URL: `postgres://postgres:${dbPassword}@127.0.0.1:${dbPort}/postgres`, DB_APP_ROLE: "authenticated",
       SUPABASE_URL: `http://127.0.0.1:${storagePort}`, SUPABASE_SERVICE_ROLE_KEY: storageKey,
+      KV_REST_API_URL: "https://project-board-fixture.invalid", KV_REST_API_TOKEN: "local-project-boards",
       REPOS: "assessment-fixture/board", OPS_REPO: "assessment-fixture/board", GH_ORG: "",
       GH_DISPATCH_TOKEN: "assessment-preview-only", GH_WEBHOOK_SECRET: "assessment-preview-only",
       ANTHROPIC_API_KEY: "", RESEND_API_KEY: "", CRON_SECRET: "", AGENT_CALLBACK_SECRET: "",

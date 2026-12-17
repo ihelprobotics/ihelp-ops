@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { BASE_CSS } from "@/app/ui/base-css";
 import PortalHeader from "@/app/ui/portal-header";
 import { isAdmin } from "@/app/lib/roles";
 import { LoadingIndicator } from "@/app/ui/loading-indicator";
+import BoardCard from "@/app/ui/board-card";
+import { BOARD_CSS, PLAN_CARD_CSS } from "@/app/ui/board-css";
+import { COLUMNS, type BoardTask } from "@/app/lib/board";
 
 /* Agent grid. Tier decides who may dispatch what — the same rule the API
    enforces server-side, from the same roster it reads. Locked tiles stay
@@ -20,10 +23,11 @@ const OWNER_ONLY = [
   { name: "Outreach",  why: "Draft tier — a human sends" },
 ];
 
-export default function Dashboard({ me }: {
+export default function Dashboard({ me, plans }: {
   me: { email?: string | null; login?: string | null; role: string; tier?: string; pod?: string | null };
+  plans: ReactNode;
 }) {
-  const [tasks, setTasks] = useState<any[]>([]);
+  const [tasks, setTasks] = useState<BoardTask[]>([]);
   const [repos, setRepos] = useState<any[]>([]);
   // How many GitHub events the platform has on record for these tasks. Zero and
   // "nothing has happened yet" look identical on the board — a wall of 10% bars
@@ -31,12 +35,12 @@ export default function Dashboard({ me }: {
   const [events, setEvents] = useState<number | null>(null);
   // The whole task, not just its number: issue #1 exists in every repository,
   // so a number alone cannot say which one an agent should be sent to.
-  const [picked, setPicked] = useState<any>(null);
+  const [picked, setPicked] = useState<BoardTask | null>(null);
   const [runs, setRuns] = useState<Record<string, any>>({});
   const [taking, setTaking] = useState("");
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({ q: "", view: "" });
+  const [filters, setFilters] = useState({ q: "", view: "", repo: "" });
   const [attention, setAttention] = useState<{
     leave: number; submissions: number; confirmations: number;
     reviews: { url: string; title: string; label: string }[] | null;
@@ -46,7 +50,8 @@ export default function Dashboard({ me }: {
   useEffect(() => {
     function readFilters() {
       const params = new URLSearchParams(window.location.search);
-      setFilters({ q: params.get("q") ?? "", view: params.get("view") ?? "" });
+      const legacy = params.get("show");
+      setFilters({ q: params.get("q") ?? "", view: params.get("view") ?? (legacy === "open" ? "unassigned" : legacy === "mine" ? "mine" : ""), repo: params.get("repo") ?? "" });
     }
     readFilters();
     window.addEventListener("popstate", readFilters);
@@ -66,10 +71,11 @@ export default function Dashboard({ me }: {
     }
   }
 
-  function filter(key: "q" | "view", value: string) {
+  function filter(key: "q" | "view" | "repo", value: string) {
     const url = new URL(window.location.href);
     if (value) url.searchParams.set(key, value);
     else url.searchParams.delete(key);
+    if (key === "view") url.searchParams.delete("show");
     window.history.replaceState(null, "", url);
     setFilters((current) => ({ ...current, [key]: value }));
   }
@@ -100,7 +106,7 @@ export default function Dashboard({ me }: {
 
   // Taking a task from the board, without opening it first. This is the normal
   // way work starts: you see something nobody has, and you put your name on it.
-  async function take(t: any) {
+  async function take(t: BoardTask) {
     setTaking(`${t.repo}#${t.number}`);
     setErr("");
     try {
@@ -153,13 +159,22 @@ export default function Dashboard({ me }: {
   const isLead = signedIn && (me.role === "cto" || me.role === "founder");
   const search = filters.q.trim().toLowerCase();
   const own = tasks.filter((task) => me?.login && task.assignee?.toLowerCase() === me.login.toLowerCase());
-  const visible = tasks.filter((task) =>
+  const repo = repos.some((r) => r.repo === filters.repo) ? filters.repo : "";
+  const inRepo = tasks.filter((task) => !repo || task.repo === repo);
+  const visible = inRepo.filter((task) =>
     (!search || `${task.repo} #${task.number} ${task.title}`.toLowerCase().includes(search)) &&
     (filters.view === "mine" ? own.includes(task) : filters.view === "unassigned" ? !task.assignee
-      : filters.view === "review" ? task.progress >= 60 && task.progress < 90 : true));
+      : filters.view === "review" ? task.progress >= 60 && task.progress < 90 : true))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const views = [
+    { key: "", label: "Everything", count: inRepo.length },
+    { key: "mine", label: "Mine", count: inRepo.filter((t) => own.includes(t)).length },
+    { key: "unassigned", label: "Unassigned", count: inRepo.filter((t) => !t.assignee).length },
+    { key: "review", label: "Needs review", count: inRepo.filter((t) => t.progress >= 60 && t.progress < 90).length },
+  ];
 
   return (
-    <main className="wrap portal-page">
+    <main className="wrap portal-page board-page wide">
       <PortalHeader current="board" role={me?.role ?? ""} email={me?.email} title="Board"
         description={repos.length === 0
               ? "—"
@@ -186,13 +201,22 @@ export default function Dashboard({ me }: {
           <button type="button" className="flat" onClick={loadAttention}>Retry pending actions</button>
         </p>}
       </section>}
-      <div className="row" role="search">
-        <label>Find a task <input type="search" value={filters.q} onChange={(e) => filter("q", e.target.value)} /></label>
-        <label>Show <select value={filters.view} onChange={(e) => filter("view", e.target.value)}>
-          <option value="">All open tasks</option><option value="mine">My tasks</option>
-          <option value="unassigned">Unassigned</option><option value="review">Needs review</option>
-        </select></label>
+      {plans}
+      <div className="filters" role="search">
+        <div className="seg" aria-label="Which tasks">
+          {views.map((view) => <button key={view.key} type="button" className={filters.view === view.key ? "on" : ""}
+            aria-pressed={filters.view === view.key} onClick={() => filter("view", view.key)}>
+            {view.label} <span className="n">{view.count}</span>
+          </button>)}
+        </div>
+        <select aria-label="Repository" value={repo} onChange={(e) => filter("repo", e.target.value)}>
+          <option value="">All repositories</option>
+          {repos.map((r) => <option key={r.repo} value={r.repo}>{r.repo}</option>)}
+        </select>
+        <input type="search" aria-label="Find a task" placeholder="Find a task" value={filters.q} onChange={(e) => filter("q", e.target.value)} />
+        <Link className="go new" href="/new" prefetch={false}>New task</Link>
       </div>
+      {!loading && filters.repo && !repo && <p role="status">{filters.repo} is outside the configured repositories. Showing all repositories.</p>}
       {err && <button type="button" onClick={load}>Retry board</button>}
       {!loading && tasks.length > 0 && visible.length === 0 && <p role="status">No tasks match these filters.</p>}
 
@@ -242,52 +266,24 @@ export default function Dashboard({ me }: {
           </div>
         ))}
 
-        {/* Only repositories with work in them get a section. Thirteen headings
-            with "nothing open here" under eleven of them buries the two tasks
-            that matter — the empty ones are one quiet line at the bottom, which
-            is still an honest account of what was read. */}
-        {repos.filter((r) => !r.error && visible.some((t) => t.repo === r.repo)).map((r) => {
-          const mine = visible.filter((t) => t.repo === r.repo);
-          return (
-            <div key={r.repo}>
-              {repos.length > 1 && (
-                <p className="repo-head">{`${r.repo} · ${mine.length} open`}</p>
-              )}
-              <div className="tasks">
-                {mine.map((t) => {
-                  const on = picked?.repo === t.repo && picked?.number === t.number;
-                  const isMine = me?.login && t.assignee?.toLowerCase() === me.login.toLowerCase();
-                  return (
-                    /* Two separate targets, deliberately. Clicking the row picks
-                       the task for an agent to work on; the link opens it. One
-                       control doing both would mean you could not select a task
-                       without leaving the page you were selecting it on. */
-                    <div key={`${t.repo}#${t.number}`} className={"task" + (on ? " on" : "")}>
-                      <button className="tsel" onClick={() => setPicked(on ? null : t)}>
-                        <div className="trow">
-                          <span className="num">{`#${t.number}`}</span>
-                          <span className="title">{t.title}</span>
-                          <span className="pct">{`${t.progress}%`}</span>
-                        </div>
-                        <div className="bar"><i style={{ width: `${t.progress}%` }} /></div>
-                        <div className="meta">
-                          {t.assignee ? `@${t.assignee}${isMine ? " · you" : ""}` : "nobody has taken this"}
-                          {t.labels.length ? " · " + t.labels.join(", ") : ""}
-                        </div>
-                      </button>
-                      {!t.assignee && me?.login && (
-                        <button className="take" disabled={!!taking} onClick={() => take(t)}>
-                          {taking === `${t.repo}#${t.number}` ? "…" : "Take it"}
-                        </button>
-                      )}
-                      <Link className="open" href={t.href}>Open</Link>
-                    </div>
-                  );
-                })}
+        {!loading && tasks.length > 0 && <div className="cols">
+          {COLUMNS.map((column) => {
+            const here = visible.filter((t) => t.progress >= column.from && t.progress < column.to);
+            return <section className={`col ${column.key}`} key={column.key} aria-label={column.title}>
+              <header className="col-head"><b>{column.title}</b><span className="count">{here.length}</span></header>
+              <p className="col-hint">{column.hint}</p>
+              <div className="col-list">
+                {here.length ? here.map((task) => {
+                  const selected = picked?.repo === task.repo && picked?.number === task.number;
+                  return <BoardCard key={`${task.repo}#${task.number}`} task={task} showRepo={!repo && repos.length > 1}
+                    mine={own.includes(task)} login={me.login ?? null} selected={selected}
+                    taking={taking === `${task.repo}#${task.number}`} onTake={() => { if (!taking) void take(task); }}
+                    onSelect={() => setPicked(selected ? null : task)} />;
+                }) : <p className="col-empty">Nothing at this stage.</p>}
               </div>
-            </div>
-          );
-        })}
+            </section>;
+          })}
+        </div>}
         <p className="muted small">
           Progress is derived from GitHub events — branch, commits, PR, review, merge.
           Nobody types a percentage.
@@ -371,79 +367,8 @@ export default function Dashboard({ me }: {
 
       <style jsx global>{`
         ${BASE_CSS}
-
-        /* A repository heading. Only shown when there is more than one, so it
-           never labels a list of one thing. */
-        .repo-head {
-          font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
-          color: var(--ink-3); margin: 26px 0 8px; padding: 0 4px;
-        }
-
-        /* The task list is one card, rows inside it — the same grouped-list
-           shape as every other screen, so the board is not its own dialect. */
-        .tasks {
-          background: var(--surface); border-radius: var(--radius);
-          box-shadow: var(--shadow); overflow: hidden;
-        }
-        .tasks > p { margin: 0; padding: 14px 16px; }
-
-        .task {
-          display: flex; align-items: center; gap: 10px;
-          padding: 12px 16px; border-top: 1px solid var(--line-soft);
-          transition: background .15s ease;
-        }
-        .task:first-child { border-top: 0; }
-        .task:hover { background: var(--sunken); }
-        .task.on { background: var(--accent-bg); }
-
-        .tsel {
-          flex: 1; min-width: 0; text-align: left; background: none; border: 0;
-          padding: 0; cursor: pointer; color: inherit; font: inherit;
-        }
-        .trow { display: flex; gap: 10px; align-items: baseline; }
-        .num { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; flex: none; }
-        .title { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .pct { font-size: 13px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; flex: none; }
-        .meta { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
-
-        .take {
-          flex: none; background: var(--accent-solid); color: var(--on-solid); border: 0;
-          border-radius: 100px; padding: 7px 14px; min-height: 34px;
-          font-size: 13px; font-weight: 600; cursor: pointer;
-          transition: background .15s ease, transform .1s ease;
-        }
-        .take:hover:not(:disabled) { background: var(--accent-ink); }
-        .take:active:not(:disabled) { transform: scale(.97); }
-        .take:disabled { opacity: .4; cursor: not-allowed; }
-
-        .open {
-          flex: none; font-size: 14px; color: var(--accent); text-decoration: none;
-          padding: 6px 2px 6px 8px; display: flex; align-items: center;
-        }
-        .open:hover { text-decoration: none; }
-        /* The chevron a phone puts on a row that opens something. */
-        .open::after {
-          content: ""; width: 7px; height: 7px; margin-left: 8px;
-          border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3);
-          transform: rotate(-45deg);
-        }
-
-        /* A disclosure, closed by default. Native <details>, so it needs no
-           JavaScript and behaves the way the reader's browser already does. */
-        .quiet { margin-top: 14px; }
-        .quiet summary {
-          font-size: 13px; color: var(--ink-2); cursor: pointer; padding: 6px 4px;
-          list-style: none; min-height: 32px; display: flex; align-items: center; gap: 6px;
-        }
-        .quiet summary::-webkit-details-marker { display: none; }
-        .quiet summary::before {
-          content: ; width: 6px; height: 6px; flex: none;
-          border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3);
-          transform: rotate(-45deg); transition: transform .15s ease;
-        }
-        .quiet[open] summary::before { transform: rotate(45deg); }
-        .quiet summary:hover { color: var(--ink); }
-        .quiet p { margin: 2px 0 0 16px; line-height: 1.7; }
+        ${BOARD_CSS}
+        ${PLAN_CARD_CSS}
 
         /* ---- agents ---- */
         .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
@@ -468,11 +393,6 @@ export default function Dashboard({ me }: {
         }
         .run b { font-size: 14px; font-weight: 600; }
         .run p { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); }
-
-        @media (max-width: 640px) {
-          .task { flex-wrap: wrap; }
-          .tsel { flex-basis: 100%; }
-        }
       `}</style>
     </main>
   );
